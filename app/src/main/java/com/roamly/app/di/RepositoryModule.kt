@@ -48,6 +48,12 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindBuddyRepository(
+        impl: com.roamly.app.data.repository.BuddyRepositoryImpl,
+    ): com.roamly.app.domain.repository.BuddyRepository
+
+    @Binds
+    @Singleton
     abstract fun bindExpenseRepository(
         impl: com.roamly.app.data.repository.ExpenseRepositoryImpl,
     ): com.roamly.app.domain.repository.ExpenseRepository

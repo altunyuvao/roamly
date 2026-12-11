@@ -223,6 +223,14 @@
     <string name="error_ai_service">Yapay zekâ servisi şu anda yanıt veremiyor. Lütfen biraz sonra tekrar dene.</string>
     <string name="error_ai_empty">Plan oluşturulamadı; servis boş bir yanıt döndürdü. Lütfen tekrar dene.</string>
 
+    <string name="trip_action_buddies">Yol arkadaşı bul</string>
+    <string name="buddies_title">Yol arkadaşı</string>
+    <string name="buddies_switch_label">%1$s için yol arkadaşı arıyorum</string>
+    <string name="buddies_privacy">Açık olduğunda aynı şehre, aynı tarihlerde giden ve o da arayan kişilerle eşleşirsin. Onlara yalnızca kullanıcı adın, seyahat tarzın, şehrin, kısa tanıtımın, tarihlerin ve ortak ilgi alanların görünür. E-postan ve tam adın paylaşılmaz. İstediğin an kapatabilirsin.</string>
+    <string name="buddies_empty">Şimdilik aynı tarihlerde aynı şehre giden biri yok. Biri çıkarsa burada görünür; daha sonra tekrar bak.</string>
+    <string name="buddies_dates">%1$s – %2$s · %3$d gün ortak</string>
+    <string name="buddies_shared_interests">Ortak ilgi alanları</string>
+    <string name="buddies_messaging_soon">Mesajlaşma yakında eklenecek.</string>
     <string name="trip_action_expenses">Harcamaları takip et</string>
     <string name="expenses_title">Harcamalar</string>
     <string name="expenses_add">Harcama ekle</string>

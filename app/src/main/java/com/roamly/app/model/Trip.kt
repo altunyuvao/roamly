@@ -12,6 +12,8 @@ data class Trip(
     val endDate: LocalDate,
     val budget: TripBudget,
     val notes: String?,
+    /** Opt-in to be found by (and to find) other travellers on the same dates; see find_trip_buddies. */
+    val lookingForBuddy: Boolean = false,
 )
 
 /** The user-editable trip fields. Neither the id nor the owner is part of it. */

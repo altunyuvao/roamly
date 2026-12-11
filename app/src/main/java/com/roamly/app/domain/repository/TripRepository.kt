@@ -16,5 +16,8 @@ interface TripRepository {
     /** Updates the trip's fields. Its id and owner never change. */
     suspend fun updateTrip(id: String, draft: TripDraft): Result<Trip>
 
+    /** Turns "looking for a travel buddy" on or off for one trip. */
+    suspend fun setLookingForBuddy(id: String, value: Boolean): Result<Trip>
+
     suspend fun deleteTrip(id: String): Result<Unit>
 }

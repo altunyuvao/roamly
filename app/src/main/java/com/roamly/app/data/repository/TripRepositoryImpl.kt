@@ -82,6 +82,21 @@ class TripRepositoryImpl @Inject constructor(
             ?: throw TripException(TripError.NotFound)
     }
 
+    override suspend fun setLookingForBuddy(id: String, value: Boolean): Result<Trip> = runTripCatching {
+        val userId = currentUserId()
+        postgrest.from(TRIPS_TABLE)
+            .update(BuddyFlagUpdateDto(value)) {
+                select()
+                filter {
+                    eq("id", id)
+                    eq("user_id", userId)
+                }
+            }
+            .decodeSingleOrNull<TripDto>()
+            ?.toTrip()
+            ?: throw TripException(TripError.NotFound)
+    }
+
     override suspend fun deleteTrip(id: String): Result<Unit> = runTripCatching {
         val userId = currentUserId()
         val deleted = postgrest.from(TRIPS_TABLE)
@@ -129,6 +144,7 @@ private data class TripDto(
     @SerialName("end_date") val endDate: String,
     @SerialName("budget_preference") val budgetPreference: String,
     val notes: String? = null,
+    @SerialName("looking_for_buddy") val lookingForBuddy: Boolean = false,
 ) {
     fun toTrip(): Trip = Trip(
         id = id,
@@ -140,8 +156,12 @@ private data class TripDto(
         endDate = LocalDate.parse(endDate),
         budget = TripBudget.fromValue(budgetPreference) ?: TripBudget.Medium,
         notes = notes,
+        lookingForBuddy = lookingForBuddy,
     )
 }
+
+@Serializable
+private data class BuddyFlagUpdateDto(@SerialName("looking_for_buddy") val lookingForBuddy: Boolean)
 
 /** No defaults: a cleared note is sent as null. id and created_at are left to the database. */
 @Serializable

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Wallet
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,6 +60,7 @@ fun TripDetailsScreen(
     onEdit: (String) -> Unit,
     onGeneratePlan: (String) -> Unit,
     onOpenExpenses: (String) -> Unit,
+    onOpenBuddies: (String) -> Unit,
     onDeleted: () -> Unit,
     viewModel: TripDetailsViewModel = hiltViewModel(),
 ) {
@@ -112,6 +114,7 @@ fun TripDetailsScreen(
         onEdit = { uiState.trip?.let { onEdit(it.id) } },
         onGeneratePlan = { uiState.trip?.let { onGeneratePlan(it.id) } },
         onOpenExpenses = { uiState.trip?.let { onOpenExpenses(it.id) } },
+        onOpenBuddies = { uiState.trip?.let { onOpenBuddies(it.id) } },
         onDelete = { showDeleteDialog = true },
         onRetry = viewModel::refresh,
         onRetryWeather = viewModel::retryWeather,
@@ -127,6 +130,7 @@ private fun TripDetailsContent(
     onEdit: () -> Unit,
     onGeneratePlan: () -> Unit,
     onOpenExpenses: () -> Unit,
+    onOpenBuddies: () -> Unit,
     onDelete: () -> Unit,
     onRetry: () -> Unit,
     onRetryWeather: () -> Unit,
@@ -173,6 +177,7 @@ private fun TripDetailsContent(
                     onEdit = onEdit,
                     onGeneratePlan = onGeneratePlan,
                     onOpenExpenses = onOpenExpenses,
+                    onOpenBuddies = onOpenBuddies,
                     onDelete = onDelete,
                 )
                 uiState.loadError != null -> Column(
@@ -204,6 +209,7 @@ private fun TripDetailsBody(
     onEdit: () -> Unit,
     onGeneratePlan: () -> Unit,
     onOpenExpenses: () -> Unit,
+    onOpenBuddies: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Column(
@@ -238,6 +244,11 @@ private fun TripDetailsBody(
             Icon(Icons.Filled.AutoAwesome, contentDescription = null)
             Spacer(Modifier.size(8.dp))
             Text(stringResource(R.string.trip_action_ai_plan))
+        }
+        OutlinedButton(onClick = onOpenBuddies, enabled = !isDeleting, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Group, contentDescription = null)
+            Spacer(Modifier.size(8.dp))
+            Text(stringResource(R.string.trip_action_buddies))
         }
         OutlinedButton(onClick = onOpenExpenses, enabled = !isDeleting, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.Wallet, contentDescription = null)
