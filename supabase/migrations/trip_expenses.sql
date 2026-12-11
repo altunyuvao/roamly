@@ -28,3 +28,7 @@ create policy "expenses_insert_own" on public.trip_expenses
 
 create policy "expenses_delete_own" on public.trip_expenses
   for delete to authenticated using (user_id = auth.uid());
+
+-- Uygulama kullanicisinin tabloya erisebilmesi icin (yeni tablolara otomatik verilmiyor).
+grant select, insert, delete on public.trip_expenses to authenticated;
+grant all on public.trip_expenses to service_role;
