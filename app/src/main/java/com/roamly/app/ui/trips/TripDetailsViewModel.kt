@@ -7,9 +7,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.roamly.app.R
 import com.roamly.app.domain.repository.TripRepository
+import com.roamly.app.domain.repository.WeatherRepository
 import com.roamly.app.model.Trip
 import com.roamly.app.model.TripError
 import com.roamly.app.model.TripException
+import com.roamly.app.model.TripWeather
+import com.roamly.app.model.WeatherError
+import com.roamly.app.model.WeatherException
 import com.roamly.app.navigation.RoamlyRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,13 +33,24 @@ data class TripDetailsUiState(
     /** Set once the trip is gone; the screen then closes. */
     val deleted: Boolean = false,
     @param:StringRes val successMessage: Int? = null,
+    val weather: WeatherUiState = WeatherUiState.Loading,
 )
+
+sealed interface WeatherUiState {
+    data object Loading : WeatherUiState
+    data class Loaded(val weather: TripWeather) : WeatherUiState
+    data class Failed(@param:StringRes val message: Int) : WeatherUiState
+}
 
 @HiltViewModel
 class TripDetailsViewModel @Inject constructor(
     private val tripRepository: TripRepository,
+    private val weatherRepository: WeatherRepository,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
+
+    /** The trip the weather on screen belongs to, so it reloads only when city or dates change. */
+    private var weatherKey: String? = null
 
     private val tripId: String = savedStateHandle.toRoute<RoamlyRoute.TripDetails>().tripId
 
@@ -61,7 +76,10 @@ class TripDetailsViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = it.trip == null, loadError = null) }
             tripRepository.getTrip(tripId).fold(
-                onSuccess = { trip -> _uiState.update { it.copy(isLoading = false, trip = trip) } },
+                onSuccess = { trip ->
+                    _uiState.update { it.copy(isLoading = false, trip = trip) }
+                    loadWeather(trip)
+                },
                 onFailure = { error ->
                     _uiState.update {
                         // Keep showing the trip we have if only the refresh failed.
@@ -71,6 +89,37 @@ class TripDetailsViewModel @Inject constructor(
                             it.copy(isLoading = false, trip = null, loadError = error.tripMessageRes())
                         }
                     }
+                },
+            )
+        }
+    }
+
+    fun retryWeather() {
+        weatherKey = null
+        _uiState.value.trip?.let { loadWeather(it) }
+    }
+
+    private fun loadWeather(trip: Trip) {
+        val key = "${trip.destinationCity}|${trip.destinationCountry}|${trip.startDate}|${trip.endDate}"
+        if (key == weatherKey) return
+        weatherKey = key
+        _uiState.update { it.copy(weather = WeatherUiState.Loading) }
+        viewModelScope.launch {
+            weatherRepository.loadWeather(
+                trip.destinationCity,
+                trip.destinationCountry,
+                trip.startDate,
+                trip.endDate,
+            ).fold(
+                onSuccess = { w -> _uiState.update { it.copy(weather = WeatherUiState.Loaded(w)) } },
+                onFailure = { e ->
+                    weatherKey = null
+                    val message = when ((e as? WeatherException)?.error) {
+                        WeatherError.CityNotFound -> R.string.weather_error_city
+                        WeatherError.Network -> R.string.error_network
+                        else -> R.string.weather_error_unknown
+                    }
+                    _uiState.update { it.copy(weather = WeatherUiState.Failed(message)) }
                 },
             )
         }

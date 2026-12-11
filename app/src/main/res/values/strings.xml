@@ -222,4 +222,23 @@
     <string name="error_ai_quota">Yapay zekâ servisi şu anda çok yoğun ya da kullanım sınırına ulaşıldı. Lütfen biraz sonra tekrar dene.</string>
     <string name="error_ai_service">Yapay zekâ servisi şu anda yanıt veremiyor. Lütfen biraz sonra tekrar dene.</string>
     <string name="error_ai_empty">Plan oluşturulamadı; servis boş bir yanıt döndürdü. Lütfen tekrar dene.</string>
+
+    <string name="weather_title">Hava durumu</string>
+    <string name="weather_source_forecast">Tahmin: Open-Meteo. Seyahat yaklaştıkça daha doğru olur.</string>
+    <string name="weather_source_last_year">Seyahatin henüz tahmin edilemeyecek kadar uzakta. Gösterilenler geçen yılın aynı günlerinin hava durumu; sadece fikir verir.</string>
+    <string name="weather_source_past">Seyahat bitti. Gösterilenler o günlerde gerçekleşen hava durumu.</string>
+    <string name="weather_rain_chance">Yağış %1$d%%</string>
+    <string name="weather_rain_mm">%1$s mm yağış</string>
+    <string name="weather_temp_range">%1$d° / %2$d°</string>
+    <string name="weather_error_city">Bu şehir için hava durumu bulunamadı.</string>
+    <string name="weather_error_unknown">Hava durumu şu anda alınamadı.</string>
+    <string name="weather_clear">Açık</string>
+    <string name="weather_partly_cloudy">Parçalı bulutlu</string>
+    <string name="weather_cloudy">Bulutlu</string>
+    <string name="weather_fog">Sisli</string>
+    <string name="weather_drizzle">Çiseleme</string>
+    <string name="weather_rain">Yağmurlu</string>
+    <string name="weather_snow">Karlı</string>
+    <string name="weather_showers">Sağanak</string>
+    <string name="weather_thunderstorm">Gök gürültülü fırtına</string>
 </resources>

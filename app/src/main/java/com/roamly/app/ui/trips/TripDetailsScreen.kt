@@ -111,6 +111,7 @@ fun TripDetailsScreen(
         onGeneratePlan = { uiState.trip?.let { onGeneratePlan(it.id) } },
         onDelete = { showDeleteDialog = true },
         onRetry = viewModel::refresh,
+        onRetryWeather = viewModel::retryWeather,
     )
 }
 
@@ -124,6 +125,7 @@ private fun TripDetailsContent(
     onGeneratePlan: () -> Unit,
     onDelete: () -> Unit,
     onRetry: () -> Unit,
+    onRetryWeather: () -> Unit,
 ) {
     val busy = uiState.isDeleting
     Scaffold(
@@ -161,6 +163,8 @@ private fun TripDetailsContent(
             when {
                 trip != null -> TripDetailsBody(
                     trip = trip,
+                    weather = uiState.weather,
+                    onRetryWeather = onRetryWeather,
                     isDeleting = uiState.isDeleting,
                     onEdit = onEdit,
                     onGeneratePlan = onGeneratePlan,
@@ -189,6 +193,8 @@ private fun TripDetailsContent(
 @Composable
 private fun TripDetailsBody(
     trip: Trip,
+    weather: WeatherUiState,
+    onRetryWeather: () -> Unit,
     isDeleting: Boolean,
     onEdit: () -> Unit,
     onGeneratePlan: () -> Unit,
@@ -220,6 +226,7 @@ private fun TripDetailsBody(
             label = R.string.trip_field_notes,
             value = trip.notes ?: stringResource(R.string.trip_notes_empty),
         )
+        WeatherCard(state = weather, onRetry = onRetryWeather)
         Spacer(Modifier.height(4.dp))
         Button(onClick = onGeneratePlan, enabled = !isDeleting, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.AutoAwesome, contentDescription = null)
