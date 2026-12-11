@@ -1,0 +1,305 @@
+package com.roamly.app.navigation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.roamly.app.R
+import com.roamly.app.model.SessionState
+import com.roamly.app.ui.aiplan.AiTripPlanScreen
+import com.roamly.app.ui.auth.ForgotPasswordScreen
+import com.roamly.app.ui.auth.LoginScreen
+import com.roamly.app.ui.auth.RegisterScreen
+import com.roamly.app.ui.auth.ResetPasswordScreen
+import com.roamly.app.ui.home.HomeScreen
+import com.roamly.app.ui.profile.EditProfileScreen
+import com.roamly.app.ui.profile.InterestsScreen
+import com.roamly.app.ui.profile.ProfileScreen
+import com.roamly.app.ui.profile.ProfileViewModel
+import com.roamly.app.ui.trips.CreateTripScreen
+import com.roamly.app.ui.trips.EditTripScreen
+import com.roamly.app.ui.trips.TripDetailsScreen
+import com.roamly.app.ui.trips.TripEvents
+import com.roamly.app.ui.trips.TripsScreen
+import com.roamly.app.ui.welcome.WelcomeScreen
+
+@Composable
+fun RoamlyNavHost(
+    modifier: Modifier = Modifier,
+    navController: NavHostController = rememberNavController(),
+    sessionViewModel: SessionViewModel = hiltViewModel(),
+) {
+    val sessionState by sessionViewModel.sessionState.collectAsStateWithLifecycle()
+    val recoveryLinkState by sessionViewModel.recoveryLinkState.collectAsStateWithLifecycle()
+
+    // Wait for the stored session to be restored so a signed-in user never sees the auth screens.
+    if (sessionState == SessionState.Loading) {
+        LoadingOverlay(modifier)
+        return
+    }
+
+    val startDestination: RoamlyRoute = remember {
+        when (sessionState) {
+            SessionState.SignedIn -> RoamlyRoute.Home
+            SessionState.PasswordRecovery -> RoamlyRoute.ResetPassword
+            else -> RoamlyRoute.Welcome
+        }
+    }
+
+    // The session is the single source of truth: signing in/up lands on Home, a password reset link
+    // lands on ResetPassword, signing out (or losing the session) returns to Welcome/Login.
+    // Each clears the back stack.
+    LaunchedEffect(sessionState) {
+        val current = navController.currentDestination
+        // Screens that require a regular signed-in session.
+        val onSignedInScreen = current != null && (
+            current.hasRoute<RoamlyRoute.Home>() ||
+                current.hasRoute<RoamlyRoute.Profile>() ||
+                current.hasRoute<RoamlyRoute.EditProfile>() ||
+                current.hasRoute<RoamlyRoute.Interests>() ||
+                current.hasRoute<RoamlyRoute.Trips>() ||
+                current.hasRoute<RoamlyRoute.CreateTrip>() ||
+                current.hasRoute<RoamlyRoute.TripDetails>() ||
+                current.hasRoute<RoamlyRoute.EditTrip>() ||
+                current.hasRoute<RoamlyRoute.AiTripPlan>()
+            )
+        val onResetPassword = current?.hasRoute<RoamlyRoute.ResetPassword>() == true
+        when (sessionState) {
+            SessionState.SignedIn ->
+                if (!onSignedInScreen) navController.navigateClearingBackStack(RoamlyRoute.Home)
+            SessionState.PasswordRecovery ->
+                if (!onResetPassword) navController.navigateClearingBackStack(RoamlyRoute.ResetPassword)
+            SessionState.SignedOut -> when {
+                onSignedInScreen -> navController.navigateClearingBackStack(RoamlyRoute.Welcome)
+                // Recovery cancelled or its session lost.
+                onResetPassword -> navController.navigateToLogin(passwordChanged = false)
+            }
+            SessionState.Loading -> Unit
+        }
+    }
+
+    Box(modifier = modifier) {
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+        ) {
+            composable<RoamlyRoute.Welcome> {
+                WelcomeScreen(
+                    onLoginClick = { navController.navigate(RoamlyRoute.Login()) },
+                    onRegisterClick = { navController.navigate(RoamlyRoute.Register) },
+                )
+            }
+            composable<RoamlyRoute.Login> {
+                LoginScreen(
+                    onBack = navController::popBackStack,
+                    onRegisterClick = {
+                        navController.navigate(RoamlyRoute.Register) {
+                            popUpTo<RoamlyRoute.Welcome>()
+                        }
+                    },
+                    onForgotPasswordClick = { navController.navigate(RoamlyRoute.ForgotPassword) },
+                )
+            }
+            composable<RoamlyRoute.Register> {
+                RegisterScreen(
+                    onBack = navController::popBackStack,
+                    onLoginClick = {
+                        navController.navigate(RoamlyRoute.Login()) {
+                            popUpTo<RoamlyRoute.Welcome>()
+                        }
+                    },
+                )
+            }
+            composable<RoamlyRoute.ForgotPassword> {
+                ForgotPasswordScreen(onBack = navController::popBackStack)
+            }
+            composable<RoamlyRoute.ResetPassword> {
+                ResetPasswordScreen(
+                    onPasswordChanged = {
+                        // Leave before ending the recovery session so the SignedOut handling above
+                        // doesn't replace the success message.
+                        navController.navigateToLogin(passwordChanged = true)
+                        sessionViewModel.signOut()
+                    },
+                    onCancel = sessionViewModel::signOut,
+                )
+            }
+            composable<RoamlyRoute.Home> {
+                HomeScreen(
+                    onLogout = sessionViewModel::signOut,
+                    onProfileClick = { navController.navigate(RoamlyRoute.Profile) },
+                    onTripsClick = { navController.navigate(RoamlyRoute.Trips) },
+                )
+            }
+            composable<RoamlyRoute.Trips> {
+                TripsScreen(
+                    onBack = navController::popBackStack,
+                    onCreateTrip = { navController.navigate(RoamlyRoute.CreateTrip) },
+                    onTripClick = { navController.navigate(RoamlyRoute.TripDetails(it)) },
+                )
+            }
+            composable<RoamlyRoute.CreateTrip> {
+                CreateTripScreen(
+                    onBack = navController::popBackStack,
+                    onSaved = {
+                        // TripsViewModel confirms the save when it sees this event.
+                        navController.previousBackStackEntry?.savedStateHandle?.set(TripEvents.KEY, TripEvents.CREATED)
+                        navController.popBackStack()
+                    },
+                )
+            }
+            composable<RoamlyRoute.TripDetails> {
+                TripDetailsScreen(
+                    onBack = navController::popBackStack,
+                    onEdit = { navController.navigate(RoamlyRoute.EditTrip(it)) },
+                    onGeneratePlan = { navController.navigate(RoamlyRoute.AiTripPlan(it)) },
+                    onDeleted = {
+                        navController.previousBackStackEntry?.savedStateHandle?.set(TripEvents.KEY, TripEvents.DELETED)
+                        navController.popBackStack()
+                    },
+                )
+            }
+            composable<RoamlyRoute.AiTripPlan> {
+                AiTripPlanScreen(onBack = navController::popBackStack)
+            }
+            composable<RoamlyRoute.EditTrip> {
+                EditTripScreen(
+                    onBack = navController::popBackStack,
+                    onSaved = {
+                        navController.previousBackStackEntry?.savedStateHandle?.set(TripEvents.KEY, TripEvents.UPDATED)
+                        navController.popBackStack()
+                    },
+                )
+            }
+            composable<RoamlyRoute.Profile> {
+                ProfileScreen(
+                    onBack = navController::popBackStack,
+                    onEditProfile = { navController.navigate(RoamlyRoute.EditProfile) },
+                    onEditInterests = { navController.navigate(RoamlyRoute.Interests) },
+                )
+            }
+            composable<RoamlyRoute.Interests> {
+                InterestsScreen(
+                    onBack = navController::popBackStack,
+                    onSaved = {
+                        // ProfileViewModel reloads and confirms the save when it sees this flag.
+                        navController.previousBackStackEntry?.savedStateHandle
+                            ?.set(ProfileViewModel.KEY_INTERESTS_SAVED, true)
+                        navController.popBackStack()
+                    },
+                )
+            }
+            composable<RoamlyRoute.EditProfile> {
+                EditProfileScreen(
+                    onBack = navController::popBackStack,
+                    onSaved = {
+                        // ProfileViewModel reloads and confirms the save when it sees this flag.
+                        navController.previousBackStackEntry?.savedStateHandle
+                            ?.set(ProfileViewModel.KEY_PROFILE_SAVED, true)
+                        navController.popBackStack()
+                    },
+                )
+            }
+        }
+
+        when (val linkState = recoveryLinkState) {
+            RecoveryLinkState.Idle -> Unit
+            RecoveryLinkState.Verifying -> LoadingOverlay(message = stringResource(R.string.recovery_link_verifying))
+            is RecoveryLinkState.Failed -> RecoveryLinkErrorDialog(
+                message = stringResource(linkState.message),
+                // A new link can only be requested while signed out.
+                onRequestNewLink = if (sessionState == SessionState.SignedOut) {
+                    {
+                        sessionViewModel.dismissRecoveryLinkError()
+                        if (navController.currentDestination?.hasRoute<RoamlyRoute.ForgotPassword>() != true) {
+                            navController.navigate(RoamlyRoute.ForgotPassword)
+                        }
+                    }
+                } else {
+                    null
+                },
+                onDismiss = sessionViewModel::dismissRecoveryLinkError,
+            )
+        }
+    }
+}
+
+private fun NavHostController.navigateClearingBackStack(route: RoamlyRoute) {
+    navigate(route) {
+        popUpTo(graph.id) { inclusive = true }
+    }
+}
+
+/** Login with Welcome below it, as if the user had tapped "Log in" on Welcome. */
+private fun NavHostController.navigateToLogin(passwordChanged: Boolean) {
+    navigateClearingBackStack(RoamlyRoute.Welcome)
+    navigate(RoamlyRoute.Login(passwordChanged = passwordChanged))
+}
+
+@Composable
+private fun LoadingOverlay(modifier: Modifier = Modifier, message: String? = null) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            // Block touches to the screen underneath.
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            CircularProgressIndicator()
+            message?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+        }
+    }
+}
+
+@Composable
+private fun RecoveryLinkErrorDialog(
+    message: String,
+    onRequestNewLink: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.recovery_link_error_title)) },
+        text = { Text(message) },
+        confirmButton = {
+            if (onRequestNewLink != null) {
+                TextButton(onClick = onRequestNewLink) { Text(stringResource(R.string.action_request_new_link)) }
+            } else {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_ok)) }
+            }
+        },
+        dismissButton = if (onRequestNewLink != null) {
+            { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } }
+        } else {
+            null
+        },
+    )
+}

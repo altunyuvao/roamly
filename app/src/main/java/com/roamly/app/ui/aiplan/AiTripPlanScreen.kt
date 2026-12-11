@@ -1,0 +1,305 @@
+package com.roamly.app.ui.aiplan
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.WbTwilight
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.roamly.app.R
+import com.roamly.app.model.Trip
+import com.roamly.app.ui.trips.formatTrip
+
+/** "Yapay Zekâ Planı": generates (or re-shows) the plan for the trip in the route. */
+@Composable
+fun AiTripPlanScreen(
+    onBack: () -> Unit,
+    viewModel: AiTripPlanViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val errorText = uiState.error?.let { stringResource(it) }
+
+    // With no plan on screen the error is shown in place, with a retry button; otherwise as a snackbar.
+    LaunchedEffect(errorText, uiState.plan) {
+        if (errorText != null && uiState.plan != null) {
+            viewModel.onErrorShown()
+            snackbarHostState.showSnackbar(errorText)
+        }
+    }
+
+    AiTripPlanContent(
+        uiState = uiState,
+        errorText = errorText,
+        snackbarHostState = snackbarHostState,
+        onBack = onBack,
+        onGenerate = viewModel::generate,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AiTripPlanContent(
+    uiState: AiTripPlanUiState,
+    errorText: String?,
+    snackbarHostState: SnackbarHostState,
+    onBack: () -> Unit,
+    onGenerate: () -> Unit,
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.ai_plan_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            val plan = uiState.plan
+            when {
+                plan != null -> PlanBody(
+                    trip = uiState.trip,
+                    plan = plan,
+                    isGenerating = uiState.isGenerating,
+                    onRegenerate = onGenerate,
+                )
+                uiState.isGenerating -> GeneratingState(Modifier.align(Alignment.Center))
+                else -> Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        errorText ?: stringResource(R.string.error_unknown),
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                    )
+                    Button(onClick = onGenerate, enabled = !uiState.isGenerating) {
+                        Text(stringResource(R.string.action_retry))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeneratingState(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        CircularProgressIndicator()
+        Text(
+            stringResource(R.string.ai_plan_generating),
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            stringResource(R.string.ai_plan_generating_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun PlanBody(trip: Trip?, plan: ParsedPlan, isGenerating: Boolean, onRegenerate: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (trip != null) TripHeader(trip)
+        WarningCard()
+
+        if (plan.overview.isNotEmpty()) {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (plan.days.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.ai_plan_overview),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    plan.overview.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                }
+            }
+        }
+        plan.days.forEach { DayCard(it) }
+
+        OutlinedButton(onClick = onRegenerate, enabled = !isGenerating, modifier = Modifier.fillMaxWidth()) {
+            if (isGenerating) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Filled.Refresh, contentDescription = null)
+            }
+            Spacer(Modifier.size(8.dp))
+            Text(stringResource(if (isGenerating) R.string.ai_plan_generating else R.string.ai_plan_regenerate))
+        }
+    }
+}
+
+@Composable
+private fun TripHeader(trip: Trip) {
+    Column {
+        Text(trip.destinationCity, style = MaterialTheme.typography.headlineMedium)
+        Text(
+            trip.destinationCountry,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            stringResource(R.string.ai_plan_dates, trip.startDate.formatTrip(), trip.endDate.formatTrip()),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+@Composable
+private fun WarningCard() {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    ) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(
+                Icons.Filled.Warning,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(R.string.ai_plan_warning_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+                Text(
+                    stringResource(R.string.ai_plan_warning),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayCard(day: PlanDay) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column {
+                    Text(
+                        stringResource(R.string.ai_plan_day, day.number),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    day.title?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            day.slots.forEach { slot ->
+                HorizontalDivider()
+                SlotRow(slot)
+            }
+            if (day.notes.isNotEmpty()) {
+                HorizontalDivider()
+                Text(
+                    stringResource(R.string.ai_plan_notes),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                day.notes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlotRow(slot: PlanSlot) {
+    val (icon, label) = slot.part.presentation()
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(label),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+            slot.lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
+private fun DayPart.presentation(): Pair<ImageVector, Int> = when (this) {
+    DayPart.Morning -> Icons.Filled.WbTwilight to R.string.ai_plan_morning
+    DayPart.Afternoon -> Icons.Filled.WbSunny to R.string.ai_plan_afternoon
+    DayPart.Evening -> Icons.Filled.NightsStay to R.string.ai_plan_evening
+}

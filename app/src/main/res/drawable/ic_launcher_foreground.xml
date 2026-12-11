@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Map pin with a sun inside: simple placeholder launcher mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,28C43.5,28 35,36.5 35,47C35,61.3 54,80 54,80C54,80 73,61.3 73,47C73,36.5 64.5,28 54,28Z" />
+    <path
+        android:fillColor="#FF8A65"
+        android:pathData="M54,47m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+</vector>
