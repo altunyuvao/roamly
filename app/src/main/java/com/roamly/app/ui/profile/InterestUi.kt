@@ -18,7 +18,7 @@ import com.roamly.app.model.Interest
 
 /** Turkish display label. The stored key stays English. */
 @StringRes
-internal fun Interest.labelRes(): Int = when (this) {
+fun Interest.labelRes(): Int = when (this) {
     Interest.Concerts -> R.string.interest_concerts
     Interest.Festivals -> R.string.interest_festivals
     Interest.History -> R.string.interest_history
@@ -31,7 +31,7 @@ internal fun Interest.labelRes(): Int = when (this) {
     Interest.Adventure -> R.string.interest_adventure
 }
 
-internal fun Interest.icon(): ImageVector = when (this) {
+fun Interest.icon(): ImageVector = when (this) {
     Interest.Concerts -> Icons.Filled.MusicNote
     Interest.Festivals -> Icons.Filled.Celebration
     Interest.History -> Icons.Filled.AccountBalance

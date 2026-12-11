@@ -20,8 +20,8 @@
     <string name="greeting_afternoon">İyi günler</string>
     <string name="greeting_evening">İyi akşamlar</string>
     <string name="home_subtitle">Sıradaki rota neresi?</string>
-    <string name="home_popular_destinations">Popüler destinasyonlar</string>
-    <string name="home_coming_soon">Seyahat planlama, etkinlikler, haritalar ve yol arkadaşı bulma çok yakında.</string>
+    <string name="home_popular_destinations">Popüler rotalar</string>
+    <string name="home_coming_soon_old">Seyahat planlama, etkinlikler, haritalar ve yol arkadaşı bulma çok yakında.</string>
     <string name="home_temporary_logout">Çıkış yap (geçici, test için)</string>
     <string name="register_confirm_email">Hesabın oluşturuldu! E-posta adresini doğrulamak için gelen kutunu kontrol et, ardından giriş yap.</string>
 
@@ -211,7 +211,7 @@
     <string name="events_error_service">Etkinlik servisine ulaşılamadı. Biraz sonra tekrar dene.</string>
     <string name="map_title">Harita</string>
     <string name="map_no_data">Bu seyahat için kayıtlı harita verisi yok. Planı yeniden oluşturunca mekanlar burada görünecek.</string>
-    <string name="map_no_places">Planındaki mekanlar haritada bulunamadı. Yalnızca şehir merkezi gösteriliyor.</string>
+    <string name="map_no_places">Planındaki mekanlar haritada bulunamadı. Plan ekranından "Planı yeniden oluştur"a basarsan mekanlar işaretlenir.</string>
     <string name="ai_plan_overview">Genel bakış</string>
     <string name="ai_plan_day">%1$d. Gün</string>
     <string name="ai_plan_morning">Sabah</string>
@@ -266,4 +266,55 @@
     <string name="weather_snow">Karlı</string>
     <string name="weather_showers">Sağanak</string>
     <string name="weather_thunderstorm">Gök gürültülü fırtına</string>
+
+    <!-- Tabs -->
+    <string name="tab_discover">Keşfet</string>
+    <string name="tab_trips">Seyahatler</string>
+    <string name="tab_assistant">Asistan</string>
+    <string name="tab_profile">Profil</string>
+
+    <!-- Home: search and recommendations -->
+    <string name="home_search_hint">Nereyi keşfetmek istersin?</string>
+    <string name="home_search_clear">Aramayı temizle</string>
+    <string name="home_search_no_results">Böyle bir şehir bulamadık. Yazımı kontrol edip tekrar dene.</string>
+    <string name="home_search_plan">Plan yap</string>
+    <string name="home_popular_hint">Dünyanın sevilen şehirleri. İlgi alanlarını seçersen listeyi sana göre sıralarız.</string>
+    <string name="home_for_you">Sana özel öneriler</string>
+    <string name="home_for_you_hint">İlgi alanlarına uyan şehirler en başta. Bir karta dokunup seyahat planlayabilirsin.</string>
+    <string name="home_match">%1$s sevenlere</string>
+    <string name="home_assistant_title">Yapay zekâ asistanı</string>
+    <string name="home_assistant_subtitle">Rota, hava durumu ve öneriler için sohbet et</string>
+
+    <!-- Assistant -->
+    <string name="assistant_title">Asistan</string>
+    <string name="assistant_welcome_title">Merhaba! Ben Roamly asistanın</string>
+    <string name="assistant_welcome_message">Seyahatini, planını ve hava durumunu biliyorum. Bana istediğini sorabilirsin.</string>
+    <string name="assistant_suggestion_rain">Yağmur yağarsa ne yapmalıyım?</string>
+    <string name="assistant_suggestion_plan">Planımda neleri değiştirmeliyim?</string>
+    <string name="assistant_suggestion_food">Uygun fiyatlı yemek önerir misin?</string>
+    <string name="assistant_suggestion_evening">Akşam için ne önerirsin?</string>
+    <string name="assistant_input_hint">Bir şey sor…</string>
+    <string name="assistant_send">Gönder</string>
+    <string name="assistant_thinking">Düşünüyorum…</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Ayarlar</string>
+    <string name="settings_section_account">Hesap</string>
+    <string name="settings_section_about">Uygulama</string>
+    <string name="settings_edit_profile">Profili düzenle</string>
+    <string name="settings_edit_interests">İlgi alanlarım</string>
+    <string name="settings_about">Yapay zekâ destekli seyahat arkadaşın</string>
+    <string name="settings_logout_title">Çıkış yapılsın mı?</string>
+    <string name="settings_logout_message">Hesabından çıkış yapacaksın. Verilerin silinmez; tekrar giriş yapınca hepsi yerinde olur.</string>
+
+    <!-- Plan: single day and assistant -->
+    <string name="ai_plan_open_assistant">Asistana sor</string>
+    <string name="ai_plan_day_regenerate">Bu günü yeniden oluştur</string>
+    <string name="ai_plan_day_dialog_title">%1$d. günü değiştir</string>
+    <string name="ai_plan_day_dialog_message">Diğer günler aynı kalır, yalnızca bu gün yeniden yazılır. Ne istediğini seç ya da kendin yaz:</string>
+    <string name="ai_plan_day_dialog_hint">Kendi isteğin (isteğe bağlı)</string>
+    <string name="ai_plan_day_option_rain">Yağmurlu bir gün: kapalı mekanlar</string>
+    <string name="ai_plan_day_option_cheaper">Daha uygun fiyatlı olsun</string>
+    <string name="ai_plan_day_option_calm">Daha sakin, az yürüyüş</string>
+    <string name="ai_plan_day_option_food">Yeme-içme ağırlıklı olsun</string>
 </resources>

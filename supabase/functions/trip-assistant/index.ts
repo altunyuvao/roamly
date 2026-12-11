@@ -1,0 +1,184 @@
+// Roamly - trip-assistant
+//
+// Seyahat asistani sohbeti. Istek: { messages: [{ role: "user" | "assistant", text }], trip_id? }
+// trip_id verilmezse kullanicinin yaklasan (yoksa en son) seyahati secilir. Asistan seyahat bilgisini ve
+// kayitli plani bilir; hava durumu Open-Meteo'dan gelir. Yanit: { reply, trip_id | null }
+//
+// Asistan fiyat, acilis saati veya etkinlik uydurmaz; kesin bilmedigi seyi soyler.
+
+import { withSupabase } from "npm:@supabase/server@1";
+
+const GEMINI_MODEL = "gemini-3.1-flash-lite";
+const GEMINI_URL =
+  `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+const MAX_MESSAGES = 16;
+const MAX_TEXT = 1500;
+
+function json(body: unknown, status = 200): Response {
+  return Response.json(body, { status });
+}
+
+type Msg = { role: "user" | "assistant"; text: string };
+
+type Trip = {
+  id: string;
+  destination_city: string;
+  destination_country: string;
+  start_date: string;
+  end_date: string;
+  budget_preference: string;
+  notes: string | null;
+};
+
+type PlanDay = { day: number; title?: string; morning?: string[]; afternoon?: string[]; evening?: string[] };
+
+function cleanMessages(value: unknown): Msg[] {
+  if (!Array.isArray(value)) return [];
+  const out: Msg[] = [];
+  for (const m of value as Record<string, unknown>[]) {
+    const role = m?.role === "assistant" ? "assistant" : m?.role === "user" ? "user" : null;
+    const text = typeof m?.text === "string" ? m.text.trim().slice(0, MAX_TEXT) : "";
+    if (role && text) out.push({ role, text });
+  }
+  return out.slice(-MAX_MESSAGES);
+}
+
+async function weatherSummary(city: string, start: string, end: string): Promise<string> {
+  try {
+    const g = await fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?count=1&language=tr&format=json&name=${encodeURIComponent(city)}`,
+      { signal: AbortSignal.timeout(6000) },
+    ).then((r) => r.json());
+    const hit = g?.results?.[0];
+    if (!hit) return "";
+    const today = new Date().toISOString().slice(0, 10);
+    const maxForecast = new Date(Date.now() + 15 * 86_400_000).toISOString().slice(0, 10);
+    if (end < today || start > maxForecast) return "";
+    const s = start < today ? today : start;
+    const e = end > maxForecast ? maxForecast : end;
+    const w = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${hit.latitude}&longitude=${hit.longitude}` +
+        `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&start_date=${s}&end_date=${e}`,
+      { signal: AbortSignal.timeout(6000) },
+    ).then((r) => r.json());
+    const d = w?.daily;
+    if (!d?.time) return "";
+    return d.time
+      .map((t: string, i: number) =>
+        `${t}: ${Math.round(d.temperature_2m_min[i])}–${Math.round(d.temperature_2m_max[i])}°C, yağış ihtimali %${d.precipitation_probability_max[i]}`
+      )
+      .join("\n");
+  } catch {
+    return "";
+  }
+}
+
+function planSummary(days: PlanDay[]): string {
+  return days
+    .map((d) =>
+      `Gün ${d.day}${d.title ? ` (${d.title})` : ""}: sabah: ${(d.morning ?? []).join("; ")} | öğleden sonra: ${
+        (d.afternoon ?? []).join("; ")
+      } | akşam: ${(d.evening ?? []).join("; ")}`
+    )
+    .join("\n");
+}
+
+export default {
+  fetch: withSupabase({ auth: "user" }, async (req, ctx) => {
+    if (req.method !== "POST") return json({ error: "Geçersiz istek." }, 405);
+    const apiKey = Deno.env.get("GEMINI_API_KEY");
+    if (!apiKey) return json({ error: "Yapay zekâ servisi yapılandırılmamış." }, 503);
+
+    let body;
+    try {
+      body = await req.json();
+    } catch {
+      return json({ error: "Geçersiz veri." }, 400);
+    }
+
+    const messages = cleanMessages(body?.messages);
+    if (messages.length === 0 || messages[messages.length - 1].role !== "user") {
+      return json({ error: "Mesaj boş." }, 400);
+    }
+
+    // Seyahati sec: verilen id, yoksa yaklasan, yoksa en son.
+    let trip: Trip | null = null;
+    const tripId = body?.trip_id;
+    const cols = "id, destination_city, destination_country, start_date, end_date, budget_preference, notes";
+    if (typeof tripId === "string" && /^[0-9a-f-]{36}$/i.test(tripId)) {
+      const { data } = await ctx.supabase.from("trips").select(cols).eq("id", tripId).maybeSingle();
+      trip = data as Trip | null;
+    } else {
+      const today = new Date().toISOString().slice(0, 10);
+      const { data: upcoming } = await ctx.supabase.from("trips").select(cols).gte("end_date", today)
+        .order("start_date", { ascending: true }).limit(1);
+      trip = (upcoming?.[0] as Trip | undefined) ?? null;
+      if (!trip) {
+        const { data: latest } = await ctx.supabase.from("trips").select(cols)
+          .order("start_date", { ascending: false }).limit(1);
+        trip = (latest?.[0] as Trip | undefined) ?? null;
+      }
+    }
+
+    let context = "Kullanıcının henüz kayıtlı bir seyahati yok; genel seyahat soruları yanıtla.";
+    if (trip) {
+      const { data: planRow } = await ctx.supabase.from("trip_plans").select("plan_json").eq("trip_id", trip.id)
+        .maybeSingle();
+      const days = (planRow?.plan_json?.days ?? []) as PlanDay[];
+      const weather = await weatherSummary(trip.destination_city, trip.start_date, trip.end_date);
+      context = `Kullanıcının seyahati:
+Şehir: ${trip.destination_city}, ${trip.destination_country}
+Tarih: ${trip.start_date} – ${trip.end_date}
+Bütçe tercihi: ${trip.budget_preference}
+Notlar: ${trip.notes ?? "Yok"}
+
+Kayıtlı gezi planı:
+${days.length > 0 ? planSummary(days) : "(Henüz plan oluşturulmamış.)"}
+
+Hava durumu tahmini:
+${weather || "(Bu tarihler için tahmin yok.)"}`;
+    }
+
+    const system = `Sen Roamly uygulamasının Türkçe seyahat asistanısın. Samimi ("sen" dili), kısa ve net yaz.
+- Gezi planı, rota, yeme-içme, ulaşım, bütçe tasarrufu, yağmur/kötü hava alternatifi gibi konularda yardım et.
+- Kesin fiyat, açılış saati, bilet ücreti veya etkinlik tarihi UYDURMA; bilmiyorsan açıkça söyle ve gitmeden önce kontrol etmesini öner.
+- Plandaki günleri değiştirmek isterse, planı sohbetten değiştiremeyeceğini; planı gördüğü ekranda ilgili günün altındaki "Bu günü yeniden oluştur" düğmesini kullanabileceğini söyle, ama istersen alternatif önerileri sohbette yaz.
+- Yağmur/hava sorularında aşağıdaki tahmini kullan.
+- Yanıtı sade metin olarak yaz; markdown başlığı kullanma, gerekirse "•" ile kısa liste yap.
+
+${context}`;
+
+    const contents = messages.map((m) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.text }],
+    }));
+
+    try {
+      const res = await fetch(GEMINI_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents,
+          generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
+        }),
+        signal: AbortSignal.timeout(40_000),
+      });
+      if (!res.ok) {
+        console.error("Gemini HTTP status:", res.status);
+        return json(
+          { error: res.status === 429 ? "Yapay zekâ kullanım kotasına ulaşıldı." : "Yapay zekâ servisine ulaşılamadı." },
+          res.status === 429 ? 429 : 502,
+        );
+      }
+      const result = await res.json();
+      const reply = result.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("\n")
+        .trim();
+      if (!reply) return json({ error: "Yapay zekâ servisine ulaşılamadı." }, 502);
+      return json({ reply, trip_id: trip?.id ?? null });
+    } catch (error) {
+      console.error("Assistant error:", error instanceof Error ? error.message : error);
+      return json({ error: "İstek tamamlanamadı. Tekrar deneyin." }, 502);
+    }
+  }),
+};

@@ -1,169 +1,157 @@
 package com.roamly.app.ui.home
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.roamly.app.R
 import com.roamly.app.model.Destination
+import com.roamly.app.model.PlaceSuggestion
+import com.roamly.app.ui.components.MainTab
+import com.roamly.app.ui.components.RoamlyBottomBar
+import com.roamly.app.ui.profile.labelRes
+import com.roamly.app.ui.theme.RoamlyGradient
 import com.roamly.app.ui.theme.RoamlyTheme
 
+/** "Keşfet": search for any city and see destinations ranked by the user's interests. */
 @Composable
 fun HomeScreen(
-    onLogout: () -> Unit,
-    onProfileClick: () -> Unit,
-    onTripsClick: () -> Unit,
+    onTabSelected: (MainTab) -> Unit,
+    /** Start a new trip to this place (from the search box or a recommendation). */
+    onPlanTrip: (city: String, country: String) -> Unit,
+    onOpenAssistant: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    HomeContent(uiState = uiState, onLogout = onLogout, onProfileClick = onProfileClick, onTripsClick = onTripsClick)
+    HomeContent(
+        uiState = uiState,
+        onTabSelected = onTabSelected,
+        onQueryChange = viewModel::onQueryChange,
+        onClearSearch = viewModel::clearSearch,
+        onPlanTrip = onPlanTrip,
+        onOpenAssistant = onOpenAssistant,
+    )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeContent(
     uiState: HomeUiState,
-    onLogout: () -> Unit,
-    onProfileClick: () -> Unit,
-    onTripsClick: () -> Unit,
+    onTabSelected: (MainTab) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onClearSearch: () -> Unit,
+    onPlanTrip: (String, String) -> Unit,
+    onOpenAssistant: () -> Unit,
 ) {
+    val searching = uiState.query.trim().length >= 2
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
-                actions = {
-                    IconButton(onClick = onProfileClick) {
-                        Icon(
-                            Icons.Filled.AccountCircle,
-                            contentDescription = stringResource(R.string.profile_title),
-                        )
-                    }
-                    IconButton(onClick = onLogout) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ExitToApp,
-                            contentDescription = stringResource(R.string.action_logout),
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    titleContentColor = MaterialTheme.colorScheme.primary,
-                ),
-            )
-        },
+        bottomBar = { RoamlyBottomBar(MainTab.Discover, onTabSelected) },
     ) { innerPadding ->
         LazyColumn(
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 16.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding() + 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
-                Column {
-                    Text(
-                        stringResource(R.string.home_greeting, stringResource(uiState.greeting)),
-                        style = MaterialTheme.typography.headlineSmall,
-                    )
-                    Text(
-                        stringResource(R.string.home_subtitle),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Header(uiState = uiState, onQueryChange = onQueryChange, onClearSearch = onClearSearch)
             }
-            item {
-                Card(
-                    onClick = onTripsClick,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Filled.Flight, contentDescription = null)
-                        Spacer(Modifier.size(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.trips_title),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                stringResource(R.string.home_trips_subtitle),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+            if (searching) {
+                when {
+                    uiState.isSearching && uiState.results.isEmpty() -> item {
+                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
                         }
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    }
+                    uiState.noResults -> item {
+                        Text(
+                            stringResource(R.string.home_search_no_results),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                    }
+                    else -> items(uiState.results, key = { "${it.city}|${it.country}|${it.region}" }) { place ->
+                        SearchResultRow(place, onClick = { onPlanTrip(place.city, place.country) })
                     }
                 }
-            }
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    ),
-                ) {
-                    Text(
-                        stringResource(R.string.home_coming_soon), style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(16.dp),
-                    )
+            } else {
+                item { AssistantBanner(onOpenAssistant) }
+                item {
+                    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            stringResource(
+                                if (uiState.personalised) R.string.home_for_you else R.string.home_popular_destinations,
+                            ),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Text(
+                            stringResource(
+                                if (uiState.personalised) R.string.home_for_you_hint else R.string.home_popular_hint,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-            }
-            item {
-                Text(
-                    stringResource(R.string.home_popular_destinations),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-            items(uiState.destinations, key = { it.id }) { destination ->
-                DestinationCard(destination)
-            }
-            // Temporary: an obvious way to test sign-out until a profile/settings screen exists.
-            item {
-                OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
-                    Spacer(Modifier.size(8.dp))
-                    Text(stringResource(R.string.home_temporary_logout))
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        items(uiState.recommended, key = { it.destination.id }) { item ->
+                            DestinationCard(item, onClick = { onPlanTrip(item.destination.city, item.destination.country) })
+                        }
+                    }
                 }
             }
         }
@@ -171,34 +159,166 @@ private fun HomeContent(
 }
 
 @Composable
-private fun DestinationCard(destination: Destination) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+private fun Header(uiState: HomeUiState, onQueryChange: (String) -> Unit, onClearSearch: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+            .background(RoamlyGradient),
+    ) {
+        Column(
+            Modifier
+                .statusBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 24.dp),
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Place,
+            Text(
+                stringResource(R.string.home_greeting, stringResource(uiState.greeting)),
+                style = MaterialTheme.typography.headlineMedium,
+                color = Color.White,
+            )
+            Text(
+                stringResource(R.string.home_subtitle),
+                style = MaterialTheme.typography.bodyLarge,
+                color = Color.White.copy(alpha = 0.85f),
+            )
+            Spacer(Modifier.height(16.dp))
+            TextField(
+                value = uiState.query,
+                onValueChange = onQueryChange,
+                placeholder = { Text(stringResource(R.string.home_search_hint)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (uiState.query.isNotEmpty()) {
+                        IconButton(onClick = onClearSearch) {
+                            Icon(Icons.Filled.Clear, contentDescription = stringResource(R.string.home_search_clear))
+                        }
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                shape = RoundedCornerShape(28.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchResultRow(place: PlaceSuggestion, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(44.dp)) {
+            Icon(Icons.Filled.Place, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(11.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(place.city, style = MaterialTheme.typography.titleMedium)
+            Text(
+                listOfNotNull(place.region, place.country).joinToString(", "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            stringResource(R.string.home_search_plan),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun AssistantBanner(onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(44.dp)) {
+                Icon(Icons.Filled.AutoAwesome, null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.padding(11.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.home_assistant_title), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.home_assistant_subtitle), style = MaterialTheme.typography.bodyMedium)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+        }
+    }
+}
+
+@Composable
+private fun DestinationCard(item: RecommendedDestination, onClick: () -> Unit) {
+    val d = item.destination
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(26.dp),
+        modifier = Modifier
+            .width(240.dp)
+            .height(300.dp),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            // Gradient shows while (or if) the photo is not available.
+            Box(Modifier.fillMaxSize().background(RoamlyGradient))
+            if (item.photoUrl != null) {
+                AsyncImage(
+                    model = item.photoUrl,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(12.dp),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    Icons.Filled.Flight,
+                    null,
+                    tint = Color.White.copy(alpha = 0.35f),
+                    modifier = Modifier.align(Alignment.Center).size(64.dp),
                 )
             }
-            Spacer(Modifier.size(16.dp))
-            Column {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)), startY = 300f)),
+            )
+            Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (item.matches.isNotEmpty()) {
+                    val names = item.matches.take(2).map { stringResource(it.labelRes()) }
+                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondary) {
+                        Text(
+                            stringResource(R.string.home_match, names.joinToString(", ")),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                Text(d.city, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Text(d.country, style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.85f))
                 Text(
-                    "${destination.city}, ${destination.country}",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    destination.highlight,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    d.highlight,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.9f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -212,13 +332,18 @@ private fun HomeContentPreview() {
         HomeContent(
             uiState = HomeUiState(
                 greeting = R.string.greeting_morning,
-                destinations = listOf(
-                    Destination("kyoto", "Kyoto", "Japonya", "Tapınaklar, bahçeler ve sakin çay evleri"),
+                recommended = listOf(
+                    RecommendedDestination(
+                        Destination("kyoto", "Kyoto", "Japonya", "Tapınaklar, bahçeler ve sakin çay evleri"),
+                        emptyList(),
+                    ),
                 ),
             ),
-            onLogout = {},
-            onProfileClick = {},
-            onTripsClick = {},
+            onTabSelected = {},
+            onQueryChange = {},
+            onClearSearch = {},
+            onPlanTrip = { _, _ -> },
+            onOpenAssistant = {},
         )
     }
 }

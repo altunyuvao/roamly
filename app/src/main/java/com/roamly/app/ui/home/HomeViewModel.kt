@@ -1,33 +1,105 @@
 package com.roamly.app.ui.home
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.roamly.app.domain.repository.DestinationRepository
+import com.roamly.app.domain.repository.InterestsRepository
+import com.roamly.app.domain.repository.PlaceSearchRepository
 import com.roamly.app.model.Destination
-import androidx.annotation.StringRes
+import com.roamly.app.model.Interest
+import com.roamly.app.model.PlaceSuggestion
 import com.roamly.app.util.greetingFor
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** A destination with the user's interests it matches, for the "recommended for you" row. */
+data class RecommendedDestination(
+    val destination: Destination,
+    val matches: List<Interest>,
+    val photoUrl: String? = null,
+)
 
 data class HomeUiState(
     @param:StringRes val greeting: Int = greetingFor(),
-    val destinations: List<Destination> = emptyList(),
+    val recommended: List<RecommendedDestination> = emptyList(),
+    /** True when the list is ordered by the user's interests rather than the default order. */
+    val personalised: Boolean = false,
+    val query: String = "",
+    val results: List<PlaceSuggestion> = emptyList(),
+    val isSearching: Boolean = false,
+    /** True once a search finished with nothing found. */
+    val noResults: Boolean = false,
 )
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    destinationRepository: DestinationRepository,
+    private val destinationRepository: DestinationRepository,
+    private val interestsRepository: InterestsRepository,
+    private val placeSearch: PlaceSearchRepository,
 ) : ViewModel() {
 
-    val uiState: StateFlow<HomeUiState> = destinationRepository.popularDestinations()
-        .map { HomeUiState(destinations = it) }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = HomeUiState(),
-        )
+    private val _uiState = MutableStateFlow(HomeUiState())
+    val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    private var searchJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val catalog = destinationRepository.popularDestinations().first()
+            val mine = interestsRepository.getMyInterests().getOrNull().orEmpty()
+            val ranked = catalog
+                .map { d -> RecommendedDestination(d, d.tags.filter { it in mine }.sortedBy { it.ordinal }) }
+                // Most matching interests first; the catalog order breaks ties.
+                .sortedByDescending { it.matches.size }
+            _uiState.update { it.copy(recommended = ranked.take(MAX_SHOWN), personalised = mine.isNotEmpty()) }
+            // Photos arrive one by one so the list shows immediately.
+            ranked.take(MAX_SHOWN).forEach { item ->
+                launch {
+                    val url = placeSearch.cityPhotoUrl(item.destination.wikiTitle) ?: return@launch
+                    _uiState.update { state ->
+                        state.copy(
+                            recommended = state.recommended.map {
+                                if (it.destination.id == item.destination.id) it.copy(photoUrl = url) else it
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun onQueryChange(value: String) {
+        val query = value.take(60)
+        _uiState.update { it.copy(query = query, noResults = false) }
+        searchJob?.cancel()
+        if (query.trim().length < 2) {
+            _uiState.update { it.copy(results = emptyList(), isSearching = false) }
+            return
+        }
+        _uiState.update { it.copy(isSearching = true) }
+        searchJob = viewModelScope.launch {
+            delay(DEBOUNCE_MS) // wait until the user pauses typing
+            val found = placeSearch.searchCities(query)
+            _uiState.update { it.copy(results = found, isSearching = false, noResults = found.isEmpty()) }
+        }
+    }
+
+    fun clearSearch() {
+        searchJob?.cancel()
+        _uiState.update { it.copy(query = "", results = emptyList(), isSearching = false, noResults = false) }
+    }
+
+    private companion object {
+        const val MAX_SHOWN = 12
+        const val DEBOUNCE_MS = 400L
+    }
 }

@@ -74,11 +74,13 @@ class AiPlanRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun generatePlan(tripId: String): Result<AiTripPlan> = try {
-        val response = client.functions.invoke(
-            function = FUNCTION_NAME,
-            body = GeneratePlanRequest(tripId = tripId),
-        )
+    override suspend fun generatePlan(tripId: String): Result<AiTripPlan> = invokePlan(tripId, GeneratePlanRequest(tripId))
+
+    override suspend fun regenerateDay(tripId: String, day: Int, instruction: String): Result<AiTripPlan> =
+        invokePlan(tripId, GeneratePlanRequest(tripId, day = day, instruction = instruction.trim().ifEmpty { null }))
+
+    private suspend fun invokePlan(tripId: String, request: GeneratePlanRequest): Result<AiTripPlan> = try {
+        val response = client.functions.invoke(function = FUNCTION_NAME, body = request)
         if (!response.status.isSuccess()) throw AiPlanException(response.status.value.toPlanError())
         val body = ResponseJson.decodeFromString<GeneratePlanResponse>(response.bodyAsText())
         val plan = body.plan?.trim().orEmpty()
@@ -122,9 +124,13 @@ private data class PlanRowDto(
 
 private fun JsonElement?.asJsonString(): String? = if (this == null || this is JsonNull) null else toString()
 
-/** The only thing sent to the function: the selected trip's id. */
+/** The trip id; with [day] set, only that day of the saved plan is rewritten. Null fields are not sent. */
 @Serializable
-private data class GeneratePlanRequest(@SerialName("trip_id") val tripId: String)
+private data class GeneratePlanRequest(
+    @SerialName("trip_id") val tripId: String,
+    val day: Int? = null,
+    val instruction: String? = null,
+)
 
 @Serializable
 private data class GeneratePlanResponse(

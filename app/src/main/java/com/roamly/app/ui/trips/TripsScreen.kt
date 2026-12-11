@@ -56,7 +56,7 @@ import com.roamly.app.model.Trip
 /** "Seyahatlerim": the signed-in user's trips, earliest first. */
 @Composable
 fun TripsScreen(
-    onBack: () -> Unit,
+    onTabSelected: (com.roamly.app.ui.components.MainTab) -> Unit,
     onCreateTrip: () -> Unit,
     onTripClick: (String) -> Unit,
     viewModel: TripsViewModel = hiltViewModel(),
@@ -78,7 +78,7 @@ fun TripsScreen(
     TripsContent(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
-        onBack = onBack,
+        onTabSelected = onTabSelected,
         onCreateTrip = onCreateTrip,
         onTripClick = onTripClick,
         onRetry = viewModel::refresh,
@@ -90,7 +90,7 @@ fun TripsScreen(
 private fun TripsContent(
     uiState: TripsUiState,
     snackbarHostState: SnackbarHostState,
-    onBack: () -> Unit,
+    onTabSelected: (com.roamly.app.ui.components.MainTab) -> Unit,
     onCreateTrip: () -> Unit,
     onTripClick: (String) -> Unit,
     onRetry: () -> Unit,
@@ -99,15 +99,10 @@ private fun TripsContent(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.trips_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                        )
-                    }
-                },
             )
+        },
+        bottomBar = {
+            com.roamly.app.ui.components.RoamlyBottomBar(com.roamly.app.ui.components.MainTab.Trips, onTabSelected)
         },
         floatingActionButton = {
             // With nothing to show, the empty state already offers the same action.

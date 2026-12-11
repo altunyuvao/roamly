@@ -42,6 +42,7 @@ import com.roamly.app.ui.profile.EditProfileScreen
 import com.roamly.app.ui.profile.InterestsScreen
 import com.roamly.app.ui.profile.ProfileScreen
 import com.roamly.app.ui.profile.ProfileViewModel
+import com.roamly.app.ui.components.MainTab
 import com.roamly.app.ui.trips.CreateTripScreen
 import com.roamly.app.ui.trips.EditTripScreen
 import com.roamly.app.ui.trips.TripDetailsScreen
@@ -91,7 +92,9 @@ fun RoamlyNavHost(
                 current.hasRoute<RoamlyRoute.TripMap>() ||
                 current.hasRoute<RoamlyRoute.EventsList>() ||
                 current.hasRoute<RoamlyRoute.Expenses>() ||
-                current.hasRoute<RoamlyRoute.Buddies>()
+                current.hasRoute<RoamlyRoute.Buddies>() ||
+                current.hasRoute<RoamlyRoute.Assistant>() ||
+                current.hasRoute<RoamlyRoute.Settings>()
             )
         val onResetPassword = current?.hasRoute<RoamlyRoute.ResetPassword>() == true
         when (sessionState) {
@@ -156,16 +159,32 @@ fun RoamlyNavHost(
             }
             composable<RoamlyRoute.Home> {
                 HomeScreen(
-                    onLogout = sessionViewModel::signOut,
-                    onProfileClick = { navController.navigate(RoamlyRoute.Profile) },
-                    onTripsClick = { navController.navigate(RoamlyRoute.Trips) },
+                    onTabSelected = navController::goToTab,
+                    onPlanTrip = { city, country -> navController.navigate(RoamlyRoute.CreateTrip(city, country)) },
+                    onOpenAssistant = { navController.goToTab(MainTab.Assistant) },
                 )
             }
             composable<RoamlyRoute.Trips> {
                 TripsScreen(
-                    onBack = navController::popBackStack,
-                    onCreateTrip = { navController.navigate(RoamlyRoute.CreateTrip) },
+                    onTabSelected = navController::goToTab,
+                    onCreateTrip = { navController.navigate(RoamlyRoute.CreateTrip()) },
                     onTripClick = { navController.navigate(RoamlyRoute.TripDetails(it)) },
+                )
+            }
+            composable<RoamlyRoute.Assistant> { entry ->
+                // Opened from a trip's plan it has a back arrow; as a tab it shows the bottom bar.
+                val fromTrip = entry.toRoute<RoamlyRoute.Assistant>().tripId != null
+                com.roamly.app.ui.assistant.AssistantScreen(
+                    onBack = if (fromTrip) ({ navController.popBackStack() }) else null,
+                    onTabSelected = navController::goToTab,
+                )
+            }
+            composable<RoamlyRoute.Settings> {
+                com.roamly.app.ui.settings.SettingsScreen(
+                    onBack = navController::popBackStack,
+                    onEditProfile = { navController.navigate(RoamlyRoute.EditProfile) },
+                    onEditInterests = { navController.navigate(RoamlyRoute.Interests) },
+                    onLogout = sessionViewModel::signOut,
                 )
             }
             composable<RoamlyRoute.CreateTrip> {
@@ -173,8 +192,7 @@ fun RoamlyNavHost(
                     onBack = navController::popBackStack,
                     onSaved = {
                         // TripsViewModel confirms the save when it sees this event.
-                        navController.previousBackStackEntry?.savedStateHandle?.set(TripEvents.KEY, TripEvents.CREATED)
-                        navController.popBackStack()
+                        navController.goToTab(MainTab.Trips)
                     },
                 )
             }
@@ -196,7 +214,7 @@ fun RoamlyNavHost(
                 AiTripPlanScreen(
                     onBack = navController::popBackStack,
                     onOpenMap = { navController.navigate(RoamlyRoute.TripMap(tripId)) },
-                    onOpenEvents = { navController.navigate(RoamlyRoute.EventsList(tripId)) },
+                    onOpenAssistant = { navController.navigate(RoamlyRoute.Assistant(tripId)) },
                 )
             }
             composable<RoamlyRoute.Buddies> {
@@ -222,7 +240,8 @@ fun RoamlyNavHost(
             }
             composable<RoamlyRoute.Profile> {
                 ProfileScreen(
-                    onBack = navController::popBackStack,
+                    onTabSelected = navController::goToTab,
+                    onOpenSettings = { navController.navigate(RoamlyRoute.Settings) },
                     onEditProfile = { navController.navigate(RoamlyRoute.EditProfile) },
                     onEditInterests = { navController.navigate(RoamlyRoute.Interests) },
                 )
@@ -270,6 +289,20 @@ fun RoamlyNavHost(
                 onDismiss = sessionViewModel::dismissRecoveryLinkError,
             )
         }
+    }
+}
+
+/** Switches between the four main tabs; each tab keeps a single entry so Back leaves the app from Discover. */
+private fun NavHostController.goToTab(tab: MainTab) {
+    val route: RoamlyRoute = when (tab) {
+        MainTab.Discover -> RoamlyRoute.Home
+        MainTab.Trips -> RoamlyRoute.Trips
+        MainTab.Assistant -> RoamlyRoute.Assistant()
+        MainTab.Profile -> RoamlyRoute.Profile
+    }
+    navigate(route) {
+        popUpTo<RoamlyRoute.Home> { inclusive = tab == MainTab.Discover }
+        launchSingleTop = true
     }
 }
 

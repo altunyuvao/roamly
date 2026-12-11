@@ -17,4 +17,10 @@ interface AiPlanRepository {
      * plan is also saved to the database, replacing any earlier plan for the same trip.
      */
     suspend fun generatePlan(tripId: String): Result<AiTripPlan>
+
+    /**
+     * Rewrites only [day] of the saved plan ("generate-trip-plan" with a day), following the optional
+     * [instruction] (e.g. "rainy day, indoor places"). The merged plan replaces the saved one.
+     */
+    suspend fun regenerateDay(tripId: String, day: Int, instruction: String): Result<AiTripPlan>
 }

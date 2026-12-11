@@ -152,7 +152,16 @@ abstract class TripFormViewModel(
 @HiltViewModel
 class CreateTripViewModel @Inject constructor(
     tripRepository: TripRepository,
+    savedStateHandle: SavedStateHandle,
 ) : TripFormViewModel(tripRepository, initialLoading = false) {
+
+    init {
+        // A destination picked on the home screen pre-fills the place fields.
+        val route = savedStateHandle.toRoute<RoamlyRoute.CreateTrip>()
+        _uiState.update {
+            it.copy(city = route.city.orEmpty().take(MAX_TRIP_PLACE_LENGTH), country = route.country.orEmpty().take(MAX_TRIP_PLACE_LENGTH))
+        }
+    }
 
     override suspend fun persist(draft: TripDraft): Result<Trip> = tripRepository.createTrip(draft)
 }

@@ -1,5 +1,6 @@
 package com.roamly.app.ui.aiplan
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +21,17 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import com.roamly.app.ui.theme.RoamlyGradient
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,7 +69,7 @@ import com.roamly.app.ui.trips.formatTrip
 fun AiTripPlanScreen(
     onBack: () -> Unit,
     onOpenMap: () -> Unit,
-    onOpenEvents: () -> Unit,
+    onOpenAssistant: () -> Unit,
     viewModel: AiTripPlanViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -79,8 +90,9 @@ fun AiTripPlanScreen(
         snackbarHostState = snackbarHostState,
         onBack = onBack,
         onGenerate = viewModel::generate,
+        onRegenerateDay = viewModel::regenerateDay,
         onOpenMap = onOpenMap,
-        onOpenEvents = onOpenEvents,
+        onOpenAssistant = onOpenAssistant,
     )
 }
 
@@ -92,8 +104,9 @@ private fun AiTripPlanContent(
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onGenerate: () -> Unit,
+    onRegenerateDay: (Int, String) -> Unit,
     onOpenMap: () -> Unit,
-    onOpenEvents: () -> Unit,
+    onOpenAssistant: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -122,9 +135,11 @@ private fun AiTripPlanContent(
                     trip = uiState.trip,
                     plan = plan,
                     isGenerating = uiState.isGenerating,
+                    regeneratingDay = uiState.regeneratingDay,
                     onRegenerate = onGenerate,
+                    onRegenerateDay = onRegenerateDay,
                     onOpenMap = onOpenMap,
-                    onOpenEvents = onOpenEvents,
+                    onOpenAssistant = onOpenAssistant,
                 )
                 uiState.isGenerating -> GeneratingState(Modifier.align(Alignment.Center))
                 else -> Column(
@@ -175,10 +190,14 @@ private fun PlanBody(
     trip: Trip?,
     plan: ParsedPlan,
     isGenerating: Boolean,
+    regeneratingDay: Int?,
     onRegenerate: () -> Unit,
+    onRegenerateDay: (Int, String) -> Unit,
     onOpenMap: () -> Unit,
-    onOpenEvents: () -> Unit,
+    onOpenAssistant: () -> Unit,
 ) {
+    var dayDialog by remember { mutableStateOf<Int?>(null) }
+    val busy = isGenerating || regeneratingDay != null
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -204,7 +223,14 @@ private fun PlanBody(
                 }
             }
         }
-        plan.days.forEach { DayCard(it) }
+        plan.days.forEach { day ->
+            DayCard(
+                day = day,
+                isRegenerating = regeneratingDay == day.number,
+                canRegenerate = !busy,
+                onRegenerate = { dayDialog = day.number },
+            )
+        }
 
         Button(onClick = onOpenMap, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.Map, contentDescription = null)
@@ -212,11 +238,13 @@ private fun PlanBody(
             Text(stringResource(R.string.ai_plan_open_map))
         }
 
-        OutlinedButton(onClick = onOpenEvents, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.ai_plan_open_events))
+        OutlinedButton(onClick = onOpenAssistant, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.AutoAwesome, contentDescription = null)
+            Spacer(Modifier.size(8.dp))
+            Text(stringResource(R.string.ai_plan_open_assistant))
         }
 
-        OutlinedButton(onClick = onRegenerate, enabled = !isGenerating, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = onRegenerate, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             if (isGenerating) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             } else {
@@ -226,6 +254,51 @@ private fun PlanBody(
             Text(stringResource(if (isGenerating) R.string.ai_plan_generating else R.string.ai_plan_regenerate))
         }
     }
+
+    dayDialog?.let { number ->
+        RegenerateDayDialog(
+            day = number,
+            onDismiss = { dayDialog = null },
+            onConfirm = { instruction ->
+                dayDialog = null
+                onRegenerateDay(number, instruction)
+            },
+        )
+    }
+}
+
+/** Asks what to change about one day; ready-made options cover the common cases (rain, cheaper, calmer). */
+@Composable
+private fun RegenerateDayDialog(day: Int, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val options = listOf(
+        stringResource(R.string.ai_plan_day_option_rain),
+        stringResource(R.string.ai_plan_day_option_cheaper),
+        stringResource(R.string.ai_plan_day_option_calm),
+        stringResource(R.string.ai_plan_day_option_food),
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ai_plan_day_dialog_title, day)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.ai_plan_day_dialog_message), style = MaterialTheme.typography.bodyMedium)
+                options.forEach { option ->
+                    FilterChip(selected = text == option, onClick = { text = option }, label = { Text(option) })
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(200) },
+                    label = { Text(stringResource(R.string.ai_plan_day_dialog_hint)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(text) }) { Text(stringResource(R.string.ai_plan_day_regenerate)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }
 
 @Composable
@@ -288,25 +361,48 @@ private fun ValidationNotes(warnings: List<String>) {
 }
 
 @Composable
-private fun DayCard(day: PlanDay) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column {
+private fun DayCard(day: PlanDay, isRegenerating: Boolean, canRegenerate: Boolean, onRegenerate: () -> Unit) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(RoamlyGradient)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.22f), modifier = Modifier.size(40.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("${day.number}", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    }
+                }
+                Column(Modifier.weight(1f)) {
                     Text(
                         stringResource(R.string.ai_plan_day, day.number),
                         style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
                     )
                     day.title?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.9f))
+                    }
+                }
+                if (isRegenerating) {
+                    CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                } else {
+                    IconButton(onClick = onRegenerate, enabled = canRegenerate) {
+                        Icon(
+                            Icons.Filled.Refresh,
+                            contentDescription = stringResource(R.string.ai_plan_day_regenerate),
+                            tint = Color.White.copy(alpha = if (canRegenerate) 1f else 0.4f),
                         )
                     }
                 }
             }
+            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             day.slots.forEach { slot ->
                 HorizontalDivider()
                 SlotRow(slot)
@@ -319,6 +415,7 @@ private fun DayCard(day: PlanDay) {
                     color = MaterialTheme.colorScheme.primary,
                 )
                 day.notes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
             }
         }
     }

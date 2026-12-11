@@ -12,6 +12,8 @@
 // - Geocoder Agent: Planlanan her mekani Photon'da arar; bulunanlar koordinatiyla haritaya gider,
 //                   bulunamayanlar "dogrulanamadi" olarak sayilir (uydurma koordinat yok).
 //
+// Tek gun modu: istekte "day" (ve istege bagli "instruction") varsa yalnizca o gun yeniden yazilir.
+//
 // Planin veritabanina kaydi uygulama (Kotlin) tarafinda yapilir; bu fonksiyon yalnizca uretir.
 // Yanit: { trip_id, plan (duz metin), plan_json (yapilandirilmis) | null, warnings, agents }
 
@@ -555,6 +557,87 @@ function renderText(plan: PlanJson): string {
   return lines.join("\n").trim();
 }
 
+// ---------------------------------------------------------------- Tek gun yeniden olusturma
+
+const DAY_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    title: { type: "STRING" },
+    morning: { type: "ARRAY", items: { type: "STRING" } },
+    afternoon: { type: "ARRAY", items: { type: "STRING" } },
+    evening: { type: "ARRAY", items: { type: "STRING" } },
+    notes: { type: "ARRAY", items: { type: "STRING" } },
+    places: PLAN_SCHEMA.properties.places,
+  },
+  required: ["title", "morning", "afternoon", "evening", "places"],
+};
+
+function buildDayPrompt(
+  trip: Trip,
+  interests: string[],
+  places: PlacesResult,
+  budget: BudgetResult,
+  dayNo: number,
+  otherDays: { day: number; title: string; items: string[] }[],
+  oldDay: PlanDay | null,
+  instruction: string,
+  feedback: string[],
+): string {
+  const placeLines = places.places.length > 0
+    ? places.places.map((p) => `- ${p.name} (${p.category})`).join("\n")
+    : "(Mekan listesi alınamadı.)";
+  const others = otherDays.map((d) => `- Gün ${d.day}${d.title ? ` (${d.title})` : ""}: ${d.items.join("; ")}`).join("\n");
+  return `
+Sen Roamly uygulamasının Türkçe seyahat planlama ajanısın. Yalnızca verilen şemaya uygun JSON üret.
+Görev: Mevcut planın YALNIZCA ${dayNo}. gününü yeniden yaz. Diğer günler değişmeyecek.
+
+Seyahat: ${trip.destination_city}, ${trip.destination_country} (${trip.start_date} – ${trip.end_date})
+Bütçe tercihi: ${budget.level}
+İlgi alanları: ${interests.length > 0 ? interests.join(", ") : "belirtilmemiş"}
+Ek notlar: ${trip.notes ?? "Yok"}
+
+Bütçe yönlendirmesi:
+${budget.guidance.map((g) => `- ${g}`).join("\n")}
+
+Planın diğer günleri (bunlardaki yerleri tekrar etme):
+${others || "(yok)"}
+
+${oldDay ? `Bu günün eski hali (kullanıcı beğenmedi; farklı bir gün kur):\n${[...oldDay.morning, ...oldDay.afternoon, ...oldDay.evening].map((i) => `- ${i}`).join("\n")}\n` : ""}
+Kullanıcının isteği: ${instruction || "Bu günü beğenmedim, farklı yerlerle yeniden planla."}
+
+Gerçek (OpenStreetMap) mekan listesi:
+${placeLines}
+
+Kurallar:
+- Tamamen Türkçe yaz.
+- morning, afternoon ve evening listelerinin her birine en az bir kısa, uygulanabilir madde yaz.
+- Mekan adı verirken yukarıdaki listeyi tercih et; listede olmayan ama gerçekten var olan, iyi bilinen yerler de olabilir. Emin olmadığın yeri ekleme.
+- Fiyat, açılış saati veya bilet ücreti yazma; rakamla para birimi kullanma.
+- Gün içinde birbirine yakın yerleri grupla.
+- title alanına günün kısa temasını yaz.
+- places alanına bu günün planında adını verdiğin belirli mekanları yaz (en fazla 6): name (Türkçe ad), local_name (haritadaki yerel ad), category (${CATEGORIES.join(", ")}), day (${dayNo}).
+${feedback.length > 0 ? `\nÖnceki denemede şu sorunlar bulundu, düzelt:\n${feedback.map((f) => `- ${f}`).join("\n")}\n` : ""}`;
+}
+
+function parseDayJson(text: string, dayNo: number): { day: PlanDay; planned: PlannedPlace[] } | null {
+  try {
+    const raw = JSON.parse(stripFences(text));
+    if (!raw || typeof raw !== "object") return null;
+    const day: PlanDay = {
+      day: dayNo,
+      title: typeof raw.title === "string" ? raw.title.trim() : "",
+      morning: asStringArray(raw.morning),
+      afternoon: asStringArray(raw.afternoon),
+      evening: asStringArray(raw.evening),
+      notes: asStringArray(raw.notes),
+    };
+    const planned = asPlannedPlaces(raw.places).map((p) => ({ ...p, day: dayNo }));
+    return { day, planned };
+  } catch {
+    return null;
+  }
+}
+
 // ---------------------------------------------------------------- Orchestrator
 
 export default {
@@ -594,6 +677,100 @@ export default {
       .select("interest_key");
     if (interestError) console.error("Interests error:", interestError.message);
     const interests: string[] = (interestRows ?? []).map((r: { interest_key: string }) => r.interest_key);
+
+    // Tek gun modu: { trip_id, day, instruction? } kayitli plandaki yalnizca o gunu yeniden yazar.
+    const dayNo = body?.day;
+    if (dayNo !== undefined && dayNo !== null) {
+      if (!Number.isInteger(dayNo) || dayNo < 1 || dayNo > MAX_DAYS) {
+        return json({ error: "Geçersiz gün." }, 400);
+      }
+      const instruction = typeof body?.instruction === "string" ? body.instruction.trim().slice(0, 400) : "";
+      const { data: saved } = await ctx.supabase
+        .from("trip_plans")
+        .select("plan_json")
+        .eq("trip_id", tripId)
+        .maybeSingle();
+      const old = saved?.plan_json as
+        | { overview?: string[]; days?: PlanDay[]; warnings?: string[]; places?: Place[]; center?: LatLon | null }
+        | null
+        | undefined;
+      if (!old || !Array.isArray(old.days) || !old.days.some((d) => d.day === dayNo)) {
+        return json({ error: "Seyahat bulunamadı." }, 404);
+      }
+      try {
+        const [places, budget] = await Promise.all([
+          placesAgent(trip.destination_city, trip.destination_country),
+          Promise.resolve(budgetAgent(trip.budget_preference)),
+        ]);
+        const oldDay = old.days.find((d) => d.day === dayNo) ?? null;
+        const otherDays = old.days
+          .filter((d) => d.day !== dayNo)
+          .map((d) => ({
+            day: d.day,
+            title: d.title ?? "",
+            items: [...(d.morning ?? []), ...(d.afternoon ?? []), ...(d.evening ?? [])],
+          }));
+
+        let result: { day: PlanDay; planned: PlannedPlace[] } | null = null;
+        let feedback: string[] = [];
+        for (let attempt = 0; attempt < 2 && !result; attempt++) {
+          try {
+            const text = await callGemini(
+              apiKey,
+              buildDayPrompt(trip, interests, places, budget, dayNo, otherDays, oldDay, instruction, feedback),
+              { temperature: 0.7, maxOutputTokens: 3000, responseMimeType: "application/json", responseSchema: DAY_SCHEMA },
+            );
+            const parsed = parseDayJson(text, dayNo);
+            const issues = parsed
+              ? validatorAgent({ overview: [], days: [parsed.day], planned: [] }, 1).issues
+              : ["Yanıt geçerli JSON değil."];
+            if (parsed && issues.length === 0) result = parsed;
+            else feedback = issues;
+          } catch (error) {
+            if (error instanceof GeminiError && error.status === 429) throw error;
+            console.error("Day planner error:", error instanceof Error ? error.message : error);
+          }
+        }
+        if (!result) return json({ error: "Yapay zekâ servisine ulaşılamadı." }, 502);
+
+        // Yeni mekanlari haritada bul; o gunun eski mekanlari yerine gecer.
+        const center = old.center ?? places.center;
+        let newPlaces: Place[] = [];
+        let missing = 0;
+        if (center) {
+          const geo = await geocoderAgent(trip.destination_city, center, result.planned, places.places, startedAt);
+          newPlaces = geo.places;
+          missing = geo.missing;
+        }
+        const keptPlaces = (old.places ?? []).filter((p) => p.day !== dayNo);
+        const days = old.days.map((d) => (d.day === dayNo ? result!.day : d));
+        const warnings = (old.warnings ?? []).filter((w) => !w.includes("haritada bulunamadı"));
+        if (missing > 0) warnings.push(`${missing} mekan haritada bulunamadı.`);
+        const planJson = {
+          overview: old.overview ?? [],
+          days,
+          warnings,
+          places: [...keptPlaces, ...newPlaces],
+          center,
+        };
+        return json({
+          trip_id: trip.id,
+          plan: renderText({ overview: planJson.overview, days, planned: [] }),
+          plan_json: planJson,
+          warnings,
+          agents: { day: dayNo, geocoder: { resolved: newPlaces.length, missing } },
+        });
+      } catch (error) {
+        if (error instanceof GeminiError) {
+          return json(
+            { error: error.status === 429 ? "Yapay zekâ kullanım kotasına ulaşıldı." : "Yapay zekâ servisine ulaşılamadı." },
+            error.status === 429 ? 429 : 502,
+          );
+        }
+        console.error("Unexpected day error:", error instanceof Error ? error.message : error);
+        return json({ error: "İstek tamamlanamadı. Tekrar deneyin." }, 502);
+      }
+    }
 
     const totalDays = daysBetween(trip.start_date, trip.end_date);
     const dayCount = Math.min(totalDays, MAX_DAYS);

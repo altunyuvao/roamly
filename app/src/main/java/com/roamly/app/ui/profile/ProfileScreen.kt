@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -55,7 +56,8 @@ import com.roamly.app.ui.theme.RoamlyTheme
 
 @Composable
 fun ProfileScreen(
-    onBack: () -> Unit,
+    onTabSelected: (com.roamly.app.ui.components.MainTab) -> Unit,
+    onOpenSettings: () -> Unit,
     onEditProfile: () -> Unit,
     onEditInterests: () -> Unit,
     viewModel: ProfileViewModel = hiltViewModel(),
@@ -82,7 +84,8 @@ fun ProfileScreen(
     ProfileContent(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
-        onBack = onBack,
+        onTabSelected = onTabSelected,
+        onOpenSettings = onOpenSettings,
         onEditProfile = onEditProfile,
         onEditInterests = onEditInterests,
         onRetry = viewModel::retry,
@@ -95,7 +98,8 @@ fun ProfileScreen(
 private fun ProfileContent(
     uiState: ProfileUiState,
     snackbarHostState: SnackbarHostState,
-    onBack: () -> Unit,
+    onTabSelected: (com.roamly.app.ui.components.MainTab) -> Unit,
+    onOpenSettings: () -> Unit,
     onEditProfile: () -> Unit,
     onEditInterests: () -> Unit,
     onRetry: () -> Unit,
@@ -106,22 +110,23 @@ private fun ProfileContent(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.profile_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                        )
-                    }
-                },
                 actions = {
                     if (content is ProfileContent.Loaded && content.profile != null) {
                         IconButton(onClick = onEditProfile) {
                             Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.action_edit_profile))
                         }
                     }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.settings_title),
+                        )
+                    }
                 },
             )
+        },
+        bottomBar = {
+            com.roamly.app.ui.components.RoamlyBottomBar(com.roamly.app.ui.components.MainTab.Profile, onTabSelected)
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
@@ -338,7 +343,7 @@ private fun ProfileScreenPreview() {
                 ),
             ),
             snackbarHostState = remember { SnackbarHostState() },
-            onBack = {},
+            onTabSelected = {}, onOpenSettings = {},
             onEditProfile = {},
             onEditInterests = {},
             onRetry = {},
@@ -354,7 +359,7 @@ private fun EmptyProfilePreview() {
         ProfileContent(
             uiState = ProfileUiState(content = ProfileContent.Loaded(null)),
             snackbarHostState = remember { SnackbarHostState() },
-            onBack = {},
+            onTabSelected = {}, onOpenSettings = {},
             onEditProfile = {},
             onEditInterests = {},
             onRetry = {},

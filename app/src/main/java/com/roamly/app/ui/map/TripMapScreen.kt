@@ -184,6 +184,7 @@ private fun setUpMap(map: MapLibreMap, data: MapData, onSelect: (MapPlace?) -> U
             Feature.fromGeometry(Point.fromLngLat(place.lon, place.lat)).apply {
                 addStringProperty("name", place.name)
                 addStringProperty("category", place.category)
+                addStringProperty("label", place.day?.let { "$it. ${place.name}" } ?: place.name)
             }
         }
         style.addSource(GeoJsonSource(SOURCE_ID, FeatureCollection.fromFeatures(features)))
@@ -191,7 +192,7 @@ private fun setUpMap(map: MapLibreMap, data: MapData, onSelect: (MapPlace?) -> U
         val colorStops = CategoryColors.map { (category, color) -> Expression.stop(category, Expression.color(color)) }
         style.addLayer(
             CircleLayer(CIRCLE_LAYER_ID, SOURCE_ID).withProperties(
-                PropertyFactory.circleRadius(8f),
+                PropertyFactory.circleRadius(10f),
                 PropertyFactory.circleColor(
                     Expression.match(
                         Expression.get("category"),
@@ -205,12 +206,13 @@ private fun setUpMap(map: MapLibreMap, data: MapData, onSelect: (MapPlace?) -> U
         )
         style.addLayer(
             SymbolLayer(LABEL_LAYER_ID, SOURCE_ID).withProperties(
-                PropertyFactory.textField(Expression.get("name")),
+                PropertyFactory.textField(Expression.get("label")),
                 PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
-                PropertyFactory.textSize(12f),
+                PropertyFactory.textSize(13f),
                 PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
-                PropertyFactory.textOffset(arrayOf(0f, 1f)),
+                PropertyFactory.textOffset(arrayOf(0f, 1.2f)),
                 PropertyFactory.textOptional(true),
+                PropertyFactory.textAllowOverlap(false),
                 PropertyFactory.textColor(android.graphics.Color.DKGRAY),
                 PropertyFactory.textHaloColor(android.graphics.Color.WHITE),
                 PropertyFactory.textHaloWidth(1.5f),

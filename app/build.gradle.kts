@@ -103,6 +103,10 @@ dependencies {
     // Map view; tiles come from OpenFreeMap (OpenStreetMap data), no API key needed.
     implementation(libs.maplibre.android)
 
+    // City photos (Wikipedia) on the home screen.
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

@@ -21,7 +21,12 @@ sealed interface RoamlyRoute {
     @Serializable data object EditProfile : RoamlyRoute
     @Serializable data object Interests : RoamlyRoute
     @Serializable data object Trips : RoamlyRoute
-    @Serializable data object CreateTrip : RoamlyRoute
+    /** [city]/[country] pre-fill the form when a destination was picked on the home screen. */
+    @Serializable data class CreateTrip(val city: String? = null, val country: String? = null) : RoamlyRoute
+
+    /** Chat with the AI assistant; [tripId] null lets the server pick the user's next trip. */
+    @Serializable data class Assistant(val tripId: String? = null) : RoamlyRoute
+    @Serializable data object Settings : RoamlyRoute
     @Serializable data class TripDetails(val tripId: String) : RoamlyRoute
     @Serializable data class AiTripPlan(val tripId: String) : RoamlyRoute
     @Serializable data class TripMap(val tripId: String) : RoamlyRoute

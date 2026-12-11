@@ -26,6 +26,8 @@ data class AiTripPlanUiState(
     val plan: ParsedPlan? = null,
     /** True from the moment a request starts until it ends; blocks any second request. */
     val isGenerating: Boolean = false,
+    /** The day being rewritten on its own, if any; blocks other requests like [isGenerating]. */
+    val regeneratingDay: Int? = null,
     @param:StringRes val error: Int? = null,
 )
 
@@ -64,7 +66,7 @@ class AiTripPlanViewModel @Inject constructor(
 
     /** Pressing the button again while a request is running does nothing. */
     fun generate() {
-        if (_uiState.value.isGenerating) return
+        if (_uiState.value.isGenerating || _uiState.value.regeneratingDay != null) return
         _uiState.update { it.copy(isGenerating = true, error = null) }
         viewModelScope.launch {
             // The header shows the trip; the plan itself is generated server-side from the trip id alone.
@@ -76,6 +78,23 @@ class AiTripPlanViewModel @Inject constructor(
                 onFailure = { error ->
                     // An earlier plan stays visible if only the regeneration failed.
                     _uiState.update { it.copy(isGenerating = false, error = error.aiMessageRes()) }
+                },
+            )
+        }
+    }
+
+    /** Rewrites one day of the saved plan; the other days stay exactly as they are. */
+    fun regenerateDay(day: Int, instruction: String) {
+        val state = _uiState.value
+        if (state.isGenerating || state.regeneratingDay != null) return
+        _uiState.update { it.copy(regeneratingDay = day, error = null) }
+        viewModelScope.launch {
+            aiPlanRepository.regenerateDay(tripId, day, instruction).fold(
+                onSuccess = { plan ->
+                    _uiState.update { it.copy(regeneratingDay = null, plan = parseAiPlan(plan)) }
+                },
+                onFailure = { error ->
+                    _uiState.update { it.copy(regeneratingDay = null, error = error.aiMessageRes()) }
                 },
             )
         }
