@@ -7,33 +7,69 @@ import com.roamly.app.model.AiTripPlan
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.functions.functions
+import io.github.jan.supabase.postgrest.Postgrest
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.IOException
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val FUNCTION_NAME = "generate-trip-plan"
+private const val PLANS_TABLE = "trip_plans"
 
 private val ResponseJson = Json { ignoreUnknownKeys = true }
 
 /**
  * Calls the Edge Function with the signed-in user's session (the Functions plugin attaches the access
- * token). The Gemini key lives only in the function's secrets. Plans are kept in memory for now.
+ * token). The Gemini key lives only in the function's secrets. Plans are saved to public.trip_plans (one per trip) and cached in memory.
  */
 @Singleton
 class AiPlanRepositoryImpl @Inject constructor(
     private val client: SupabaseClient,
+    private val postgrest: Postgrest,
 ) : AiPlanRepository {
 
     private val cache = ConcurrentHashMap<String, AiTripPlan>()
 
     override fun getCachedPlan(tripId: String): AiTripPlan? = cache[tripId]
+
+    override suspend fun loadSavedPlan(tripId: String): AiTripPlan? {
+        cache[tripId]?.let { return it }
+        return try {
+            postgrest.from(PLANS_TABLE)
+                .select { filter { eq("trip_id", tripId) } }
+                .decodeSingleOrNull<PlanRowDto>()
+                ?.let { AiTripPlan(tripId = tripId, text = it.planText) }
+                ?.also { cache[tripId] = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Insert or replace the row for this trip (trip_id is the primary key). RLS limits it to the owner's trips. */
+    private suspend fun savePlan(plan: AiTripPlan) {
+        try {
+            postgrest.from(PLANS_TABLE).upsert(
+                PlanRowDto(
+                    tripId = plan.tripId,
+                    planText = plan.text,
+                    updatedAt = Instant.now().toString(),
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Saving is best effort.
+        }
+    }
 
     override suspend fun generatePlan(tripId: String): Result<AiTripPlan> = try {
         val response = client.functions.invoke(
@@ -46,6 +82,8 @@ class AiPlanRepositoryImpl @Inject constructor(
         if (plan.isEmpty()) throw AiPlanException(AiPlanError.EmptyResponse)
         val result = AiTripPlan(tripId = tripId, text = plan)
         cache[tripId] = result
+        // A failed save must not hide a plan that was generated; it stays in memory for this session.
+        savePlan(result)
         Result.success(result)
     } catch (e: CancellationException) {
         throw e
@@ -69,6 +107,14 @@ private fun Int.toPlanError(): AiPlanError = when (this) {
     502 -> AiPlanError.AiServiceUnavailable
     else -> AiPlanError.Unknown
 }
+
+/** One row of public.trip_plans. created_at is left to the database default. */
+@Serializable
+private data class PlanRowDto(
+    @SerialName("trip_id") val tripId: String,
+    @SerialName("plan_text") val planText: String,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
 
 /** The only thing sent to the function: the selected trip's id. */
 @Serializable

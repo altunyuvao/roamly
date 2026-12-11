@@ -47,7 +47,18 @@ class AiTripPlanViewModel @Inject constructor(
             _uiState.update { it.copy(plan = parsePlan(cached.text)) }
             loadTrip()
         } else {
-            generate()
+            // Look for a plan saved earlier before spending an AI request on a new one.
+            _uiState.update { it.copy(isGenerating = true) }
+            viewModelScope.launch {
+                val saved = aiPlanRepository.loadSavedPlan(tripId)
+                if (saved != null) {
+                    loadTripNow()
+                    _uiState.update { it.copy(isGenerating = false, plan = parsePlan(saved.text)) }
+                } else {
+                    _uiState.update { it.copy(isGenerating = false) }
+                    generate()
+                }
+            }
         }
     }
 
