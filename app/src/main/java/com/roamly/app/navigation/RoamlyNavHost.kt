@@ -162,6 +162,7 @@ fun RoamlyNavHost(
                     onTabSelected = navController::goToTab,
                     onPlanTrip = { city, country -> navController.navigate(RoamlyRoute.CreateTrip(city, country)) },
                     onOpenAssistant = { navController.goToTab(MainTab.Assistant) },
+                    onTripClick = { navController.navigate(RoamlyRoute.TripDetails(it)) },
                 )
             }
             composable<RoamlyRoute.Trips> {

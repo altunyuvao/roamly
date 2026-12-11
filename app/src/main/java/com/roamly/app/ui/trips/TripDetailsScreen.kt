@@ -1,6 +1,9 @@
 package com.roamly.app.ui.trips
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -219,16 +222,23 @@ private fun TripDetailsBody(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column {
-            Text(trip.destinationCity, style = MaterialTheme.typography.headlineMedium)
-            Text(
-                trip.destinationCountry,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        com.roamly.app.ui.components.CityPhoto(
+            city = trip.destinationCity,
+            country = trip.destinationCountry,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(210.dp)
+                .clip(RoundedCornerShape(28.dp)),
+        ) {
+            Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
+                Text(trip.destinationCity, style = MaterialTheme.typography.headlineLarge, color = Color.White)
+                Text(
+                    "${trip.destinationCountry} · ${trip.startDate.formatTrip()} – ${trip.endDate.formatTrip()}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White.copy(alpha = 0.9f),
+                )
+            }
         }
-        DetailCard(label = R.string.trip_field_start_date, value = trip.startDate.formatTrip())
-        DetailCard(label = R.string.trip_field_end_date, value = trip.endDate.formatTrip())
         DetailCard(
             label = R.string.trip_duration,
             value = stringResource(R.string.trip_duration_days, tripDurationDays(trip.startDate, trip.endDate)),

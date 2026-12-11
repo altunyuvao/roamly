@@ -1,6 +1,7 @@
 package com.roamly.app.data.repository
 
 import com.roamly.app.domain.repository.ExpenseRepository
+import com.roamly.app.model.CategoryBudget
 import com.roamly.app.model.ExpenseCategory
 import com.roamly.app.model.ExpenseCurrency
 import com.roamly.app.model.ExpenseError
@@ -19,6 +20,7 @@ import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val EXPENSES_TABLE = "trip_expenses"
+private const val BUDGETS_TABLE = "trip_budgets"
 private val SESSION_ERROR_CODES = setOf("PGRST301", "PGRST302", "PGRST303")
 
 /**
@@ -69,6 +71,37 @@ class ExpenseRepositoryImpl @Inject constructor(
             filter {
                 eq("id", id)
                 eq("user_id", userId)
+            }
+        }
+        Unit
+    }
+
+    override suspend fun getBudgets(tripId: String): Result<List<CategoryBudget>> = runCatchingExpense {
+        postgrest.from(BUDGETS_TABLE)
+            .select { filter { eq("trip_id", tripId) } }
+            .decodeList<BudgetDto>()
+            .map {
+                CategoryBudget(
+                    ExpenseCategory.fromValue(it.category),
+                    ExpenseCurrency.fromCode(it.currency) ?: ExpenseCurrency.TRY,
+                    it.amount,
+                )
+            }
+    }
+
+    override suspend fun setBudget(tripId: String, budget: CategoryBudget): Result<Unit> = runCatchingExpense {
+        val userId = currentUserId()
+        postgrest.from(BUDGETS_TABLE).upsert(
+            BudgetDto(tripId, userId, budget.category.value, budget.currency.code, budget.amount),
+        )
+        Unit
+    }
+
+    override suspend fun clearBudget(tripId: String, category: ExpenseCategory): Result<Unit> = runCatchingExpense {
+        postgrest.from(BUDGETS_TABLE).delete {
+            filter {
+                eq("trip_id", tripId)
+                eq("category", category.value)
             }
         }
         Unit
@@ -126,4 +159,13 @@ private data class ExpenseInsertDto(
     val category: String,
     val note: String?,
     @SerialName("spent_on") val spentOn: String,
+)
+
+@Serializable
+private data class BudgetDto(
+    @SerialName("trip_id") val tripId: String,
+    @SerialName("user_id") val userId: String? = null,
+    val category: String,
+    val currency: String,
+    val amount: Double,
 )

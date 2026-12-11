@@ -317,4 +317,21 @@
     <string name="ai_plan_day_option_cheaper">Daha uygun fiyatlı olsun</string>
     <string name="ai_plan_day_option_calm">Daha sakin, az yürüyüş</string>
     <string name="ai_plan_day_option_food">Yeme-içme ağırlıklı olsun</string>
+    <string name="map_locating">Planındaki mekanlar haritada aranıyor…</string>
+    <string name="ai_plan_busy">Planın yeniden hazırlanıyor, bu yaklaşık 30 saniye sürer. Ekranı kapatma.</string>
+    <string name="ai_plan_busy_day">Bu gün yeniden yazılıyor, yaklaşık 15 saniye sürer.</string>
+    <string name="ai_plan_updated_at">✓ Plan yenilendi · %1$s</string>
+    <string name="budget_title">Bütçem</string>
+    <string name="budget_empty">Her kategori için bütçe belirle; örneğin yemek için 50 €. Harcadıkça ne kadarının kaldığını burada görürsün.</string>
+    <string name="budget_ai_note">💡 Bütçeni belirlersen yapay zekâ planı ve önerileri buna göre hazırlar. Değişikliklerin plana yansıması için planı (ya da ilgili günü) yeniden oluştur.</string>
+    <string name="budget_set">Bütçe belirle</string>
+    <string name="budget_dialog_message">Hangi kategori için ne kadar harcamayı düşünüyorsun? Tüm seyahat için toplam tutarı yaz.</string>
+    <string name="budget_amount_label">Toplam bütçe</string>
+    <string name="budget_current">Şu anki bütçe: %1$s</string>
+    <string name="budget_remove">Bu bütçeyi kaldır</string>
+    <string name="budget_near">Bütçenin neredeyse tamamını harcadın, dikkat!</string>
+    <string name="budget_over">Bütçeyi aştın.</string>
+    <string name="home_next_trip">Sıradaki seyahatin</string>
+    <string name="home_trip_days_left">%1$d gün kaldı</string>
+    <string name="home_trip_ongoing">Seyahatin sürüyor</string>
 </resources>

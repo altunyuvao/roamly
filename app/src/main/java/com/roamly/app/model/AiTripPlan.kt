@@ -20,3 +20,6 @@ enum class AiPlanError {
 }
 
 class AiPlanException(val error: AiPlanError, cause: Throwable? = null) : Exception(error.name, cause)
+
+/** A plan place whose position was found. */
+data class FoundPlace(val name: String, val category: String, val lat: Double, val lon: Double, val day: Int?)

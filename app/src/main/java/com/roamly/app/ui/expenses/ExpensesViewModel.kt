@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.roamly.app.R
 import com.roamly.app.domain.repository.ExpenseRepository
+import com.roamly.app.model.CategoryBudget
+import com.roamly.app.model.ExpenseCategory
 import com.roamly.app.model.ExpenseError
 import com.roamly.app.model.ExpenseException
 import com.roamly.app.model.NewExpense
@@ -23,6 +25,7 @@ import javax.inject.Inject
 data class ExpensesUiState(
     val isLoading: Boolean = true,
     val expenses: List<TripExpense> = emptyList(),
+    val budgets: List<CategoryBudget> = emptyList(),
     /** Loading the list failed. */
     @param:StringRes val loadError: Int? = null,
     val isSaving: Boolean = false,
@@ -50,9 +53,32 @@ class ExpensesViewModel @Inject constructor(
     fun load() {
         if (_uiState.value.expenses.isEmpty()) _uiState.update { it.copy(isLoading = true, loadError = null) }
         viewModelScope.launch {
+            expenseRepository.getBudgets(tripId).onSuccess { b -> _uiState.update { it.copy(budgets = b) } }
+        }
+        viewModelScope.launch {
             expenseRepository.getExpenses(tripId).fold(
                 onSuccess = { list -> _uiState.update { it.copy(isLoading = false, expenses = list, loadError = null) } },
                 onFailure = { e -> _uiState.update { it.copy(isLoading = false, loadError = e.expenseMessageRes()) } },
+            )
+        }
+    }
+
+    fun setBudget(budget: CategoryBudget) {
+        viewModelScope.launch {
+            expenseRepository.setBudget(tripId, budget).fold(
+                onSuccess = {
+                    _uiState.update { s -> s.copy(budgets = s.budgets.filterNot { it.category == budget.category } + budget) }
+                },
+                onFailure = { e -> _uiState.update { it.copy(actionError = e.expenseMessageRes()) } },
+            )
+        }
+    }
+
+    fun clearBudget(category: ExpenseCategory) {
+        viewModelScope.launch {
+            expenseRepository.clearBudget(tripId, category).fold(
+                onSuccess = { _uiState.update { s -> s.copy(budgets = s.budgets.filterNot { it.category == category }) } },
+                onFailure = { e -> _uiState.update { it.copy(actionError = e.expenseMessageRes()) } },
             )
         }
     }

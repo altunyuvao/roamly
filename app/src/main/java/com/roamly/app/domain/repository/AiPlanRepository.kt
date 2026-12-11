@@ -23,4 +23,10 @@ interface AiPlanRepository {
      * [instruction] (e.g. "rainy day, indoor places"). The merged plan replaces the saved one.
      */
     suspend fun regenerateDay(tripId: String, day: Int, instruction: String): Result<AiTripPlan>
+
+    /**
+     * Stores places found on the phone into the saved plan (adds them to "places", empties "unplaced") so
+     * the lookup is done only once. [places] are (name, category, lat, lon, day).
+     */
+    suspend fun savePlacesIntoPlan(tripId: String, places: List<com.roamly.app.model.FoundPlace>)
 }

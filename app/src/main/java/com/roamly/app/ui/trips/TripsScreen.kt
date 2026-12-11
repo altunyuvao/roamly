@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -168,46 +169,39 @@ private fun TripsContent(
 
 @Composable
 private fun TripCard(trip: Trip, onClick: () -> Unit) {
-    ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val days = tripDurationDays(trip.startDate, trip.endDate)
+    androidx.compose.material3.Card(
+        onClick = onClick,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        com.roamly.app.ui.components.CityPhoto(
+            city = trip.destinationCity,
+            country = trip.destinationCountry,
+            modifier = Modifier.fillMaxWidth().height(170.dp),
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Place,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(12.dp),
+            Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(trip.destinationCity, style = MaterialTheme.typography.headlineSmall, color = androidx.compose.ui.graphics.Color.White)
+                Text(
+                    "${trip.destinationCountry} · ${stringResource(R.string.trip_duration_days, days)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f),
+                )
+                Text(
+                    "${trip.startDate.formatTrip()} – ${trip.endDate.formatTrip()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f),
                 )
             }
-            Spacer(Modifier.size(16.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.9f),
+                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+            ) {
                 Text(
-                    "${trip.destinationCity}, ${trip.destinationCountry}",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Filled.DateRange,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.size(6.dp))
-                    Text(
-                        "${trip.startDate.formatTrip()} – ${trip.endDate.formatTrip()}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                AssistChip(
-                    onClick = onClick,
-                    label = { Text(stringResource(trip.budget.labelRes())) },
+                    stringResource(trip.budget.labelRes()),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }

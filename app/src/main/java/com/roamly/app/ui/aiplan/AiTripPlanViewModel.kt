@@ -28,6 +28,8 @@ data class AiTripPlanUiState(
     val isGenerating: Boolean = false,
     /** The day being rewritten on its own, if any; blocks other requests like [isGenerating]. */
     val regeneratingDay: Int? = null,
+    /** When this app session last received a fresh plan; null until then. */
+    val updatedAt: java.time.LocalTime? = null,
     @param:StringRes val error: Int? = null,
 )
 
@@ -73,7 +75,7 @@ class AiTripPlanViewModel @Inject constructor(
             if (_uiState.value.trip == null) loadTripNow()
             aiPlanRepository.generatePlan(tripId).fold(
                 onSuccess = { plan ->
-                    _uiState.update { it.copy(isGenerating = false, plan = parseAiPlan(plan)) }
+                    _uiState.update { it.copy(isGenerating = false, plan = parseAiPlan(plan), updatedAt = java.time.LocalTime.now()) }
                 },
                 onFailure = { error ->
                     // An earlier plan stays visible if only the regeneration failed.
@@ -91,7 +93,7 @@ class AiTripPlanViewModel @Inject constructor(
         viewModelScope.launch {
             aiPlanRepository.regenerateDay(tripId, day, instruction).fold(
                 onSuccess = { plan ->
-                    _uiState.update { it.copy(regeneratingDay = null, plan = parseAiPlan(plan)) }
+                    _uiState.update { it.copy(regeneratingDay = null, plan = parseAiPlan(plan), updatedAt = java.time.LocalTime.now()) }
                 },
                 onFailure = { error ->
                     _uiState.update { it.copy(regeneratingDay = null, error = error.aiMessageRes()) }

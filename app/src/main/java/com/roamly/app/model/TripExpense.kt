@@ -48,6 +48,13 @@ data class NewExpense(
     val note: String?,
 )
 
+/** What the user plans to spend on one [category] of the trip, e.g. 50 EUR for food. */
+data class CategoryBudget(
+    val category: ExpenseCategory,
+    val currency: ExpenseCurrency,
+    val amount: Double,
+)
+
 enum class ExpenseError { NotSignedIn, Network, Unknown }
 
 class ExpenseException(val error: ExpenseError, cause: Throwable? = null) : Exception(error.name, cause)

@@ -125,6 +125,14 @@ export default {
       const { data: planRow } = await ctx.supabase.from("trip_plans").select("plan_json").eq("trip_id", trip.id)
         .maybeSingle();
       const days = (planRow?.plan_json?.days ?? []) as PlanDay[];
+      const { data: bRows } = await ctx.supabase.from("trip_budgets").select("category, currency, amount").eq("trip_id", trip.id);
+      const { data: eRows } = await ctx.supabase.from("trip_expenses").select("category, currency, amount").eq("trip_id", trip.id);
+      const budgetText = ((bRows ?? []) as { category: string; currency: string; amount: number }[]).map((b) => {
+        const spent = ((eRows ?? []) as { category: string; currency: string; amount: number }[])
+          .filter((e) => e.category === b.category && e.currency === b.currency)
+          .reduce((sum, e) => sum + Number(e.amount), 0);
+        return `${b.category}: bütçe ${b.amount} ${b.currency}, şimdiye kadar harcanan ${spent} ${b.currency}`;
+      }).join("\n");
       const weather = await weatherSummary(trip.destination_city, trip.start_date, trip.end_date);
       context = `Kullanıcının seyahati:
 Şehir: ${trip.destination_city}, ${trip.destination_country}
@@ -136,7 +144,10 @@ Kayıtlı gezi planı:
 ${days.length > 0 ? planSummary(days) : "(Henüz plan oluşturulmamış.)"}
 
 Hava durumu tahmini:
-${weather || "(Bu tarihler için tahmin yok.)"}`;
+${weather || "(Bu tarihler için tahmin yok.)"}
+
+Kullanıcının kategori bütçeleri ve harcamaları (food=yemek, transport=ulaşım, stay=konaklama, activity=aktivite, shopping=alışveriş):
+${budgetText || "(Bütçe belirlenmemiş.)"}`;
     }
 
     const system = `Sen Roamly uygulamasının Türkçe seyahat asistanısın. Samimi ("sen" dili), kısa ve net yaz.
@@ -144,6 +155,7 @@ ${weather || "(Bu tarihler için tahmin yok.)"}`;
 - Kesin fiyat, açılış saati, bilet ücreti veya etkinlik tarihi UYDURMA; bilmiyorsan açıkça söyle ve gitmeden önce kontrol etmesini öner.
 - Plandaki günleri değiştirmek isterse, planı sohbetten değiştiremeyeceğini; planı gördüğü ekranda ilgili günün altındaki "Bu günü yeniden oluştur" düğmesini kullanabileceğini söyle, ama istersen alternatif önerileri sohbette yaz.
 - Yağmur/hava sorularında aşağıdaki tahmini kullan.
+- Yemek, alışveriş gibi önerilerde kullanıcının bütçesini ve kalan tutarı dikkate al; bütçe aşılıyorsa nazikçe uyar.
 - Yanıtı sade metin olarak yaz; markdown başlığı kullanma, gerekirse "•" ile kısa liste yap.
 
 ${context}`;

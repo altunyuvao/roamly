@@ -136,6 +136,7 @@ private fun AiTripPlanContent(
                     plan = plan,
                     isGenerating = uiState.isGenerating,
                     regeneratingDay = uiState.regeneratingDay,
+                    updatedAt = uiState.updatedAt,
                     onRegenerate = onGenerate,
                     onRegenerateDay = onRegenerateDay,
                     onOpenMap = onOpenMap,
@@ -191,6 +192,7 @@ private fun PlanBody(
     plan: ParsedPlan,
     isGenerating: Boolean,
     regeneratingDay: Int?,
+    updatedAt: java.time.LocalTime?,
     onRegenerate: () -> Unit,
     onRegenerateDay: (Int, String) -> Unit,
     onOpenMap: () -> Unit,
@@ -206,6 +208,23 @@ private fun PlanBody(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (trip != null) TripHeader(trip)
+        if (busy) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Text(
+                        stringResource(if (regeneratingDay != null) R.string.ai_plan_busy_day else R.string.ai_plan_busy),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        } else if (updatedAt != null) {
+            Text(
+                stringResource(R.string.ai_plan_updated_at, updatedAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+        }
         WarningCard()
         if (plan.warnings.isNotEmpty()) ValidationNotes(plan.warnings)
 

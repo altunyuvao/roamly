@@ -4,6 +4,13 @@ import com.roamly.app.domain.repository.AiPlanRepository
 import com.roamly.app.model.AiPlanError
 import com.roamly.app.model.AiPlanException
 import com.roamly.app.model.AiTripPlan
+import com.roamly.app.model.FoundPlace
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.functions.functions
@@ -72,6 +79,25 @@ class AiPlanRepositoryImpl @Inject constructor(
         } catch (e: Exception) {
             // Saving is best effort.
         }
+    }
+
+    override suspend fun savePlacesIntoPlan(tripId: String, places: List<FoundPlace>) {
+        val current = cache[tripId] ?: return
+        val obj = runCatching { ResponseJson.parseToJsonElement(current.json ?: return).jsonObject }.getOrNull() ?: return
+        val added = places.map {
+            buildJsonObject {
+                put("name", it.name)
+                put("category", it.category)
+                put("lat", it.lat)
+                put("lon", it.lon)
+                it.day?.let { d -> put("day", d) }
+            }
+        }
+        val existing = obj["places"]?.jsonArray.orEmpty()
+        val updated = JsonObject(obj + mapOf("places" to JsonArray(existing + added), "unplaced" to JsonArray(emptyList())))
+        val result = current.copy(json = updated.toString())
+        cache[tripId] = result
+        savePlan(result)
     }
 
     override suspend fun generatePlan(tripId: String): Result<AiTripPlan> = invokePlan(tripId, GeneratePlanRequest(tripId))

@@ -492,44 +492,31 @@ async function geocodePlace(query: string, _city: string, center: LatLon): Promi
 }
 
 async function geocoderAgent(
-  city: string,
-  center: LatLon,
+  _city: string,
+  _center: LatLon,
   planned: PlannedPlace[],
   known: Place[],
-  startedAt: number,
-): Promise<{ places: Place[]; missing: number }> {
+  _startedAt: number,
+): Promise<{ places: Place[]; missing: number; unplaced: PlannedPlace[] }> {
+  // Konum aramasi (Photon) bulut sunucusundan guvenilir calismadigi icin burada yalnizca Overpass listesinde
+  // zaten bulunanlar eslenir; kalanlar "unplaced" olarak plana yazilir ve uygulama telefonda arar.
   const byName = new Map(known.map((p) => [p.name.toLowerCase(), p]));
   const places: Place[] = [];
+  const unplaced: PlannedPlace[] = [];
   const seen = new Set<string>();
-  let missing = 0;
 
   for (const item of planned.slice(0, MAX_LOOKUPS)) {
     const key = item.name.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-
-    // Overpass listesinde zaten varsa tekrar aramaya gerek yok.
-    const known1 = byName.get(item.local_name.toLowerCase()) ?? byName.get(key);
-    if (known1) {
-      places.push({ name: item.name, category: item.category, lat: known1.lat, lon: known1.lon, day: item.day });
-      continue;
-    }
-    if (Date.now() - startedAt > GEOCODE_DEADLINE_MS) {
-      missing++;
-      continue;
-    }
-    try {
-      const found = await geocodePlace(item.local_name || item.name, city, center);
-      if (found && distanceKm(center, found) <= MAX_PLACE_DISTANCE_KM) {
-        places.push({ name: item.name, category: item.category, lat: found.lat, lon: found.lon, day: item.day });
-      } else {
-        missing++;
-      }
-    } catch {
-      missing++;
+    const hit = byName.get(item.local_name.toLowerCase()) ?? byName.get(key);
+    if (hit) {
+      places.push({ name: item.name, category: item.category, lat: hit.lat, lon: hit.lon, day: item.day });
+    } else {
+      unplaced.push(item);
     }
   }
-  return { places, missing };
+  return { places, missing: 0, unplaced };
 }
 
 // ---------------------------------------------------------------- Metin ciktisi
@@ -555,6 +542,32 @@ function renderText(plan: PlanJson): string {
     }
   }
   return lines.join("\n").trim();
+}
+
+// ---------------------------------------------------------------- Kullanici butcesi
+
+const BUDGET_LABELS: Record<string, string> = {
+  food: "yemek-içmek",
+  transport: "şehir içi ulaşım",
+  stay: "konaklama",
+  activity: "aktiviteler ve giriş ücretleri",
+  shopping: "alışveriş",
+  other: "diğer harcamalar",
+};
+
+// Kullanicinin kategori butcelerini plan istemine eklenecek yonlendirmelere cevirir.
+// deno-lint-ignore no-explicit-any
+async function userBudgetGuidance(supabase: any, tripId: string, days: number): Promise<string[]> {
+  try {
+    const { data } = await supabase.from("trip_budgets").select("category, currency, amount").eq("trip_id", tripId);
+    const rows = (data ?? []) as { category: string; currency: string; amount: number }[];
+    return rows.map((r) => {
+      const perDay = Math.round(Number(r.amount) / Math.max(days, 1));
+      return `Kullanıcının ${days} günlük gezi için ${BUDGET_LABELS[r.category] ?? r.category} bütçesi toplam ${r.amount} ${r.currency} (günlük yaklaşık ${perDay} ${r.currency}). Önerdiğin yerleri bu bütçeye sığacak fiyat seviyesinden seç: bütçe düşükse yerel, uygun fiyatlı veya ücretsiz seçenekler; yüksekse daha özel yerler. Plan maddelerine rakam veya para birimi yazma.`;
+    });
+  } catch {
+    return [];
+  }
 }
 
 // ---------------------------------------------------------------- Tek gun yeniden olusturma
@@ -691,7 +704,7 @@ export default {
         .eq("trip_id", tripId)
         .maybeSingle();
       const old = saved?.plan_json as
-        | { overview?: string[]; days?: PlanDay[]; warnings?: string[]; places?: Place[]; center?: LatLon | null }
+        | { overview?: string[]; days?: PlanDay[]; warnings?: string[]; places?: Place[]; unplaced?: (PlannedPlace)[]; center?: LatLon | null }
         | null
         | undefined;
       if (!old || !Array.isArray(old.days) || !old.days.some((d) => d.day === dayNo)) {
@@ -702,6 +715,9 @@ export default {
           placesAgent(trip.destination_city, trip.destination_country),
           Promise.resolve(budgetAgent(trip.budget_preference)),
         ]);
+        budget.guidance.push(
+          ...(await userBudgetGuidance(ctx.supabase, tripId, Math.min(daysBetween(trip.start_date, trip.end_date), MAX_DAYS))),
+        );
         const oldDay = old.days.find((d) => d.day === dayNo) ?? null;
         const otherDays = old.days
           .filter((d) => d.day !== dayNo)
@@ -736,21 +752,23 @@ export default {
         // Yeni mekanlari haritada bul; o gunun eski mekanlari yerine gecer.
         const center = old.center ?? places.center;
         let newPlaces: Place[] = [];
+        let newUnplaced: PlannedPlace[] = [];
         let missing = 0;
         if (center) {
           const geo = await geocoderAgent(trip.destination_city, center, result.planned, places.places, startedAt);
           newPlaces = geo.places;
+          newUnplaced = geo.unplaced;
           missing = geo.missing;
         }
         const keptPlaces = (old.places ?? []).filter((p) => p.day !== dayNo);
         const days = old.days.map((d) => (d.day === dayNo ? result!.day : d));
         const warnings = (old.warnings ?? []).filter((w) => !w.includes("haritada bulunamadı"));
-        if (missing > 0) warnings.push(`${missing} mekan haritada bulunamadı.`);
         const planJson = {
           overview: old.overview ?? [],
           days,
           warnings,
           places: [...keptPlaces, ...newPlaces],
+          unplaced: [...(old.unplaced ?? []).filter((p) => p.day !== dayNo), ...newUnplaced],
           center,
         };
         return json({
@@ -783,6 +801,8 @@ export default {
         Promise.resolve(budgetAgent(trip.budget_preference)),
       ]);
 
+      budget.guidance.push(...(await userBudgetGuidance(ctx.supabase, tripId, dayCount)));
+
       let plan = await plannerAgent(
         apiKey,
         buildPrompt(trip, interests, places, budget, dayCount, truncated, []),
@@ -810,6 +830,7 @@ export default {
       if (plan && plan.days.length > 0) {
         // Planlanan mekanlari haritada bul (koordinat yalnizca gercek bir eslesmeden gelir).
         let mapPlaces: Place[] = [];
+        let unplaced: PlannedPlace[] = [];
         let missing = 0;
         if (places.center) {
           const geo = await geocoderAgent(
@@ -820,12 +841,12 @@ export default {
             startedAt,
           );
           mapPlaces = geo.places;
+          unplaced = geo.unplaced;
           missing = geo.missing;
         }
 
         const warnings = [...(validation?.warnings ?? [])];
         if (!places.center) warnings.push("Şehir haritada bulunamadı; harita gösterilemiyor.");
-        else if (missing > 0) warnings.push(`${missing} mekan haritada bulunamadı.`);
         if (truncated) warnings.push(`Seyahat ${totalDays} gün; yalnızca ilk ${MAX_DAYS} gün planlandı.`);
 
         const agents = {
@@ -839,7 +860,7 @@ export default {
           trip_id: trip.id,
           plan: renderText(plan),
           // Harita ekrani places ve center alanlarini kayitli plandan okur.
-          plan_json: { ...planOut, warnings, places: mapPlaces, center: places.center },
+          plan_json: { ...planOut, warnings, places: mapPlaces, unplaced, center: places.center },
           warnings,
           agents,
         });

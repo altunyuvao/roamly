@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roamly.app.R
+import com.roamly.app.model.CategoryBudget
 import com.roamly.app.model.ExpenseCategory
 import com.roamly.app.model.ExpenseCurrency
 import com.roamly.app.model.NewExpense
@@ -87,6 +88,7 @@ fun ExpensesScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showAdd by rememberSaveable { mutableStateOf(false) }
+    var showBudget by rememberSaveable { mutableStateOf(false) }
     val errorText = uiState.actionError?.let { stringResource(it) }
 
     LaunchedEffect(uiState.added) {
@@ -107,6 +109,15 @@ fun ExpensesScreen(
             isSaving = uiState.isSaving,
             onDismiss = { showAdd = false },
             onSave = viewModel::add,
+        )
+    }
+
+    if (showBudget) {
+        BudgetDialog(
+            existing = uiState.budgets,
+            onDismiss = { showBudget = false },
+            onSave = { viewModel.setBudget(it); showBudget = false },
+            onClear = { viewModel.clearBudget(it); showBudget = false },
         )
     }
 
@@ -143,14 +154,19 @@ fun ExpensesScreen(
                     Text(stringResource(uiState.loadError!!), textAlign = TextAlign.Center)
                     Button(onClick = viewModel::load) { Text(stringResource(R.string.action_retry)) }
                 }
-                else -> ExpensesList(uiState.expenses, onDelete = viewModel::delete)
+                else -> ExpensesList(uiState.expenses, uiState.budgets, onEditBudget = { showBudget = true }, onDelete = viewModel::delete)
             }
         }
     }
 }
 
 @Composable
-private fun ExpensesList(expenses: List<TripExpense>, onDelete: (String) -> Unit) {
+private fun ExpensesList(
+    expenses: List<TripExpense>,
+    budgets: List<CategoryBudget>,
+    onEditBudget: () -> Unit,
+    onDelete: (String) -> Unit,
+) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -158,6 +174,7 @@ private fun ExpensesList(expenses: List<TripExpense>, onDelete: (String) -> Unit
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        item { BudgetCard(budgets, expenses, onEditBudget) }
         if (expenses.isEmpty()) {
             item {
                 Text(
@@ -173,6 +190,130 @@ private fun ExpensesList(expenses: List<TripExpense>, onDelete: (String) -> Unit
             items(expenses, key = { it.id }) { ExpenseRow(it, onDelete = { onDelete(it.id) }) }
         }
     }
+}
+
+/** Budgets per category with how much of each is used; explains that the AI plans around them. */
+@Composable
+private fun BudgetCard(budgets: List<CategoryBudget>, expenses: List<TripExpense>, onEdit: () -> Unit) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        colors = androidx.compose.material3.CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                stringResource(R.string.budget_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            if (budgets.isEmpty()) {
+                Text(
+                    stringResource(R.string.budget_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            budgets.sortedBy { it.category.ordinal }.forEach { b ->
+                val spent = expenses.filter { it.category == b.category && it.currency == b.currency }.sumOf { it.amount }
+                val ratio = (spent / b.amount).coerceIn(0.0, 1.0).toFloat()
+                val over = spent > b.amount
+                val near = !over && spent >= b.amount * 0.8
+                val barColor = when {
+                    over -> MaterialTheme.colorScheme.error
+                    near -> MaterialTheme.colorScheme.secondary
+                    else -> MaterialTheme.colorScheme.tertiary
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row {
+                        Text(
+                            "${b.category.emoji()} ${stringResource(b.category.labelRes())}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "${formatMoney(spent, b.currency)} / ${formatMoney(b.amount, b.currency)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { ratio },
+                        color = barColor,
+                        trackColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                        strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    )
+                    if (over || near) {
+                        Text(
+                            stringResource(if (over) R.string.budget_over else R.string.budget_near),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = barColor,
+                        )
+                    }
+                }
+            }
+            Text(
+                stringResource(R.string.budget_ai_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Button(onClick = onEdit) { Text(stringResource(R.string.budget_set)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BudgetDialog(
+    existing: List<CategoryBudget>,
+    onDismiss: () -> Unit,
+    onSave: (CategoryBudget) -> Unit,
+    onClear: (ExpenseCategory) -> Unit,
+) {
+    var category by rememberSaveable { mutableStateOf(ExpenseCategory.Food) }
+    var currency by rememberSaveable { mutableStateOf(ExpenseCurrency.EUR) }
+    var amountText by rememberSaveable { mutableStateOf("") }
+    var showError by rememberSaveable { mutableStateOf(false) }
+    val current = existing.firstOrNull { it.category == category }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.budget_set)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(R.string.budget_dialog_message), style = MaterialTheme.typography.bodyMedium)
+                CategoryChips(category) { category = it; showError = false }
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it.take(14); showError = false },
+                    label = { Text(stringResource(R.string.budget_amount_label)) },
+                    singleLine = true,
+                    isError = showError,
+                    supportingText = if (showError) { { Text(stringResource(R.string.expenses_error_amount)) } } else null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ChipRow(ExpenseCurrency.entries, selected = currency, onSelect = { currency = it }) { it.code }
+                if (current != null) {
+                    Text(
+                        stringResource(R.string.budget_current, formatMoney(current.amount, current.currency)),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = { onClear(category) }) { Text(stringResource(R.string.budget_remove)) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val amount = parseAmount(amountText)
+                if (amount == null) showError = true else onSave(CategoryBudget(category, currency, amount))
+            }) { Text(stringResource(R.string.expenses_save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }
 
 /** Total and a per-category breakdown, one block per currency (amounts in different currencies never mix). */

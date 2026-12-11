@@ -121,7 +121,9 @@ fun TripMapScreen(
                         onSelect = viewModel::onSelect,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    if (data.places.isEmpty()) {
+                    if (uiState.isLocating) {
+                        InfoCard(stringResource(R.string.map_locating), Modifier.align(Alignment.TopCenter))
+                    } else if (data.places.isEmpty()) {
                         InfoCard(stringResource(R.string.map_no_places), Modifier.align(Alignment.TopCenter))
                     }
                     val selected = uiState.selected
@@ -171,22 +173,45 @@ private fun PlacesMap(data: MapData, onSelect: (MapPlace?) -> Unit, modifier: Mo
         }
     }
 
-    LaunchedEffect(mapView, data) {
-        mapView.getMapAsync { map -> setUpMap(map, data, onSelect) }
+    val latest = androidx.compose.runtime.rememberUpdatedState(data)
+    // The style and layers are built once; later place changes only update the data of the source.
+    LaunchedEffect(mapView) {
+        mapView.getMapAsync { map -> setUpMap(map, { latest.value }, onSelect) }
+    }
+    LaunchedEffect(mapView, data.places) {
+        mapView.getMapAsync { map ->
+            map.getStyle { style ->
+                (style.getSource(SOURCE_ID) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(data.places.map(::placeFeature)))
+                fitCamera(map, data)
+            }
+        }
     }
 
     AndroidView(factory = { mapView }, modifier = modifier)
 }
 
-private fun setUpMap(map: MapLibreMap, data: MapData, onSelect: (MapPlace?) -> Unit) {
+private fun placeFeature(place: MapPlace): Feature =
+    Feature.fromGeometry(Point.fromLngLat(place.lon, place.lat)).apply {
+        addStringProperty("name", place.name)
+        addStringProperty("category", place.category)
+        addStringProperty("label", place.day?.let { "$it. ${place.name}" } ?: place.name)
+    }
+
+private fun fitCamera(map: MapLibreMap, data: MapData) {
+    val points = data.places.map { LatLng(it.lat, it.lon) } +
+        listOfNotNull(data.center?.let { LatLng(it.lat, it.lon) })
+    when {
+        points.size >= 2 -> map.moveCamera(
+            CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(points).build(), 100),
+        )
+        points.size == 1 -> map.moveCamera(CameraUpdateFactory.newLatLngZoom(points.first(), 13.0))
+    }
+}
+
+private fun setUpMap(map: MapLibreMap, dataProvider: () -> MapData, onSelect: (MapPlace?) -> Unit) {
     map.setStyle(STYLE_URL) { style ->
-        val features = data.places.map { place ->
-            Feature.fromGeometry(Point.fromLngLat(place.lon, place.lat)).apply {
-                addStringProperty("name", place.name)
-                addStringProperty("category", place.category)
-                addStringProperty("label", place.day?.let { "$it. ${place.name}" } ?: place.name)
-            }
-        }
+        val data = dataProvider()
+        val features = data.places.map(::placeFeature)
         style.addSource(GeoJsonSource(SOURCE_ID, FeatureCollection.fromFeatures(features)))
 
         val colorStops = CategoryColors.map { (category, color) -> Expression.stop(category, Expression.color(color)) }
@@ -219,14 +244,7 @@ private fun setUpMap(map: MapLibreMap, data: MapData, onSelect: (MapPlace?) -> U
             ),
         )
 
-        val points = data.places.map { LatLng(it.lat, it.lon) } +
-            listOfNotNull(data.center?.let { LatLng(it.lat, it.lon) })
-        when {
-            points.size >= 2 -> map.moveCamera(
-                CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(points).build(), 100),
-            )
-            points.size == 1 -> map.moveCamera(CameraUpdateFactory.newLatLngZoom(points.first(), 13.0))
-        }
+        fitCamera(map, data)
     }
 
     map.addOnMapClickListener { latLng ->
@@ -238,7 +256,7 @@ private fun setUpMap(map: MapLibreMap, data: MapData, onSelect: (MapPlace?) -> U
             screen.y + TAP_RADIUS_PX,
         )
         val name = map.queryRenderedFeatures(area, CIRCLE_LAYER_ID).firstOrNull()?.getStringProperty("name")
-        val place = data.places.firstOrNull { it.name == name }
+        val place = dataProvider().places.firstOrNull { it.name == name }
         onSelect(place)
         place != null
     }

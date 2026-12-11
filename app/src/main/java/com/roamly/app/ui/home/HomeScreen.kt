@@ -60,6 +60,7 @@ import com.roamly.app.model.Destination
 import com.roamly.app.model.PlaceSuggestion
 import com.roamly.app.ui.components.MainTab
 import com.roamly.app.ui.components.RoamlyBottomBar
+import com.roamly.app.ui.profile.icon
 import com.roamly.app.ui.profile.labelRes
 import com.roamly.app.ui.theme.RoamlyGradient
 import com.roamly.app.ui.theme.RoamlyTheme
@@ -71,6 +72,7 @@ fun HomeScreen(
     /** Start a new trip to this place (from the search box or a recommendation). */
     onPlanTrip: (city: String, country: String) -> Unit,
     onOpenAssistant: () -> Unit,
+    onTripClick: (String) -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -81,6 +83,8 @@ fun HomeScreen(
         onClearSearch = viewModel::clearSearch,
         onPlanTrip = onPlanTrip,
         onOpenAssistant = onOpenAssistant,
+        onTripClick = onTripClick,
+        onFilter = viewModel::onFilter,
     )
 }
 
@@ -92,6 +96,8 @@ private fun HomeContent(
     onClearSearch: () -> Unit,
     onPlanTrip: (String, String) -> Unit,
     onOpenAssistant: () -> Unit,
+    onTripClick: (String) -> Unit,
+    onFilter: (com.roamly.app.model.Interest?) -> Unit,
 ) {
     val searching = uiState.query.trim().length >= 2
     Scaffold(
@@ -125,7 +131,25 @@ private fun HomeContent(
                     }
                 }
             } else {
+                uiState.upcomingTrip?.let { trip ->
+                    item { UpcomingTripCard(trip, onClick = { onTripClick(trip.id) }) }
+                }
                 item { AssistantBanner(onOpenAssistant) }
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(com.roamly.app.model.Interest.entries.toList()) { interest ->
+                            androidx.compose.material3.FilterChip(
+                                selected = uiState.filter == interest,
+                                onClick = { onFilter(interest) },
+                                leadingIcon = { Icon(interest.icon(), null, modifier = Modifier.size(18.dp)) },
+                                label = { Text(stringResource(interest.labelRes())) },
+                            )
+                        }
+                    }
+                }
                 item {
                     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
@@ -242,6 +266,46 @@ private fun SearchResultRow(place: PlaceSuggestion, onClick: () -> Unit) {
 }
 
 @Composable
+private fun UpcomingTripCard(trip: com.roamly.app.model.Trip, onClick: () -> Unit) {
+    val today = java.time.LocalDate.now()
+    val daysLeft = java.time.temporal.ChronoUnit.DAYS.between(today, trip.startDate)
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(28.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+    ) {
+        com.roamly.app.ui.components.CityPhoto(
+            city = trip.destinationCity,
+            country = trip.destinationCountry,
+            modifier = Modifier.fillMaxWidth().height(180.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
+            ) {
+                Text(
+                    when {
+                        daysLeft > 0 -> stringResource(R.string.home_trip_days_left, daysLeft)
+                        else -> stringResource(R.string.home_trip_ongoing)
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSecondary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+            Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+                Text(stringResource(R.string.home_next_trip), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f))
+                Text(trip.destinationCity, style = MaterialTheme.typography.headlineMedium, color = Color.White)
+                Text(trip.destinationCountry, style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.9f))
+            }
+        }
+    }
+}
+
+@Composable
 private fun AssistantBanner(onClick: () -> Unit) {
     Card(
         onClick = onClick,
@@ -344,6 +408,8 @@ private fun HomeContentPreview() {
             onClearSearch = {},
             onPlanTrip = { _, _ -> },
             onOpenAssistant = {},
+            onTripClick = {},
+            onFilter = {},
         )
     }
 }

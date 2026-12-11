@@ -47,20 +47,42 @@ class PlaceSearchRepositoryImpl @Inject constructor() : PlaceSearchRepository {
         photoCache[wikiTitle]?.let { return it }
         if (wikiTitle in missingPhotos) return null
         val found = withContext(Dispatchers.IO) {
+            // English first (the catalog uses English titles); Turkish for names typed in Turkish.
+            listOf("en", "tr").firstNotNullOfOrNull { lang ->
+                try {
+                    val title = URLEncoder.encode(wikiTitle.replace(' ', '_'), "UTF-8")
+                    val obj = getJson("https://$lang.wikipedia.org/api/rest_v1/page/summary/$title").jsonObject
+                    // The thumbnail is small; ask Wikimedia for a wider rendition of the same image.
+                    obj["thumbnail"]?.jsonObject?.str("source")?.replace(Regex("/\\d+px-"), "/800px-")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+            }
+        }
+        if (found != null) photoCache[wikiTitle] = found else missingPhotos += wikiTitle
+        return found
+    }
+
+    override suspend fun geocodePlace(query: String, centerLat: Double, centerLon: Double): Pair<Double, Double>? =
+        withContext(Dispatchers.IO) {
             try {
-                val title = URLEncoder.encode(wikiTitle.replace(' ', '_'), "UTF-8")
-                val obj = getJson("https://en.wikipedia.org/api/rest_v1/page/summary/$title").jsonObject
-                // The thumbnail is small; ask Wikimedia for a wider rendition of the same image.
-                obj["thumbnail"]?.jsonObject?.str("source")?.replace(Regex("/\\d+px-"), "/800px-")
+                val d = 0.3
+                val bbox = "${centerLon - d},${centerLat - d},${centerLon + d},${centerLat + d}"
+                val url = "https://photon.komoot.io/api/?limit=1&lat=$centerLat&lon=$centerLon&bbox=$bbox&q=" +
+                    URLEncoder.encode(query, "UTF-8")
+                val coords = getJson(url).jsonObject["features"]?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("geometry")?.jsonObject?.get("coordinates")?.jsonArray
+                val lon = (coords?.getOrNull(0) as? JsonPrimitive)?.content?.toDoubleOrNull()
+                val lat = (coords?.getOrNull(1) as? JsonPrimitive)?.content?.toDoubleOrNull()
+                if (lat != null && lon != null) lat to lon else null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 null
             }
         }
-        if (found != null) photoCache[wikiTitle] = found else missingPhotos += wikiTitle
-        return found
-    }
 
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 }

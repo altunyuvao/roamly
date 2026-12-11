@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.roamly.app.domain.repository.DestinationRepository
 import com.roamly.app.domain.repository.InterestsRepository
 import com.roamly.app.domain.repository.PlaceSearchRepository
+import com.roamly.app.domain.repository.TripRepository
+import com.roamly.app.model.Trip
 import com.roamly.app.model.Destination
 import com.roamly.app.model.Interest
 import com.roamly.app.model.PlaceSuggestion
@@ -33,6 +35,11 @@ data class HomeUiState(
     val recommended: List<RecommendedDestination> = emptyList(),
     /** True when the list is ordered by the user's interests rather than the default order. */
     val personalised: Boolean = false,
+    /** The user's next (or current) trip, shown as a large card at the top. */
+    val upcomingTrip: Trip? = null,
+    /** Only destinations good for this interest are shown when set. */
+    val filter: Interest? = null,
+    val allRecommended: List<RecommendedDestination> = emptyList(),
     val query: String = "",
     val results: List<PlaceSuggestion> = emptyList(),
     val isSearching: Boolean = false,
@@ -45,6 +52,7 @@ class HomeViewModel @Inject constructor(
     private val destinationRepository: DestinationRepository,
     private val interestsRepository: InterestsRepository,
     private val placeSearch: PlaceSearchRepository,
+    private val tripRepository: TripRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -54,13 +62,20 @@ class HomeViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            tripRepository.getMyTrips().onSuccess { trips ->
+                val today = java.time.LocalDate.now()
+                _uiState.update { it.copy(upcomingTrip = trips.firstOrNull { t -> !t.endDate.isBefore(today) }) }
+            }
+        }
+        viewModelScope.launch {
             val catalog = destinationRepository.popularDestinations().first()
             val mine = interestsRepository.getMyInterests().getOrNull().orEmpty()
             val ranked = catalog
                 .map { d -> RecommendedDestination(d, d.tags.filter { it in mine }.sortedBy { it.ordinal }) }
                 // Most matching interests first; the catalog order breaks ties.
                 .sortedByDescending { it.matches.size }
-            _uiState.update { it.copy(recommended = ranked.take(MAX_SHOWN), personalised = mine.isNotEmpty()) }
+            val shown = ranked.take(MAX_SHOWN)
+            _uiState.update { it.copy(recommended = shown, allRecommended = ranked, personalised = mine.isNotEmpty()) }
             // Photos arrive one by one so the list shows immediately.
             ranked.take(MAX_SHOWN).forEach { item ->
                 launch {
@@ -68,6 +83,9 @@ class HomeViewModel @Inject constructor(
                     _uiState.update { state ->
                         state.copy(
                             recommended = state.recommended.map {
+                                if (it.destination.id == item.destination.id) it.copy(photoUrl = url) else it
+                            },
+                            allRecommended = state.allRecommended.map {
                                 if (it.destination.id == item.destination.id) it.copy(photoUrl = url) else it
                             },
                         )
@@ -90,6 +108,27 @@ class HomeViewModel @Inject constructor(
             delay(DEBOUNCE_MS) // wait until the user pauses typing
             val found = placeSearch.searchCities(query)
             _uiState.update { it.copy(results = found, isSearching = false, noResults = found.isEmpty()) }
+        }
+    }
+
+    /** Tapping the active interest again shows everything. */
+    fun onFilter(interest: Interest?) {
+        _uiState.update { state ->
+            val f = if (state.filter == interest) null else interest
+            val list = if (f == null) state.allRecommended.take(MAX_SHOWN) else state.allRecommended.filter { f in it.destination.tags }
+            state.copy(filter = f, recommended = list)
+        }
+        // Photos of destinations beyond the first batch load on demand.
+        _uiState.value.recommended.filter { it.photoUrl == null }.forEach { item ->
+            viewModelScope.launch {
+                val url = placeSearch.cityPhotoUrl(item.destination.wikiTitle) ?: return@launch
+                _uiState.update { state ->
+                    state.copy(
+                        recommended = state.recommended.map { if (it.destination.id == item.destination.id) it.copy(photoUrl = url) else it },
+                        allRecommended = state.allRecommended.map { if (it.destination.id == item.destination.id) it.copy(photoUrl = url) else it },
+                    )
+                }
+            }
         }
     }
 
