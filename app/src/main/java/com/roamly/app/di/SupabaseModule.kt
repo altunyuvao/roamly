@@ -31,7 +31,8 @@ object SupabaseModule {
             supabaseKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY,
         ) {
             // Generating a plan with Gemini takes far longer than the 10 s default.
-            requestTimeout = 90.seconds
+            // The plan function also looks up map places, so allow up to the platform limit (150 s).
+            requestTimeout = 150.seconds
             install(Auth) {
                 // Reset links carry a one-time code that only this install can exchange (it holds the
                 // code verifier), instead of putting tokens in the redirect URL.
