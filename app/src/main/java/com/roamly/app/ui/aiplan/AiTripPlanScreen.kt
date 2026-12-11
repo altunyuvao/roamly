@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WbSunny
@@ -56,6 +57,7 @@ import com.roamly.app.ui.trips.formatTrip
 @Composable
 fun AiTripPlanScreen(
     onBack: () -> Unit,
+    onOpenMap: () -> Unit,
     viewModel: AiTripPlanViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -76,6 +78,7 @@ fun AiTripPlanScreen(
         snackbarHostState = snackbarHostState,
         onBack = onBack,
         onGenerate = viewModel::generate,
+        onOpenMap = onOpenMap,
     )
 }
 
@@ -87,6 +90,7 @@ private fun AiTripPlanContent(
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onGenerate: () -> Unit,
+    onOpenMap: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -116,6 +120,7 @@ private fun AiTripPlanContent(
                     plan = plan,
                     isGenerating = uiState.isGenerating,
                     onRegenerate = onGenerate,
+                    onOpenMap = onOpenMap,
                 )
                 uiState.isGenerating -> GeneratingState(Modifier.align(Alignment.Center))
                 else -> Column(
@@ -162,7 +167,13 @@ private fun GeneratingState(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PlanBody(trip: Trip?, plan: ParsedPlan, isGenerating: Boolean, onRegenerate: () -> Unit) {
+private fun PlanBody(
+    trip: Trip?,
+    plan: ParsedPlan,
+    isGenerating: Boolean,
+    onRegenerate: () -> Unit,
+    onOpenMap: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -189,6 +200,12 @@ private fun PlanBody(trip: Trip?, plan: ParsedPlan, isGenerating: Boolean, onReg
             }
         }
         plan.days.forEach { DayCard(it) }
+
+        Button(onClick = onOpenMap, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Map, contentDescription = null)
+            Spacer(Modifier.size(8.dp))
+            Text(stringResource(R.string.ai_plan_open_map))
+        }
 
         OutlinedButton(onClick = onRegenerate, enabled = !isGenerating, modifier = Modifier.fillMaxWidth()) {
             if (isGenerating) {

@@ -100,6 +100,9 @@ dependencies {
     implementation(libs.supabase.functions)
     implementation(libs.ktor.client.okhttp)
 
+    // Map view; tiles come from OpenFreeMap (OpenStreetMap data), no API key needed.
+    implementation(libs.maplibre.android)
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

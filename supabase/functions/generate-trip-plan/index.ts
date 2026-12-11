@@ -1,12 +1,16 @@
 // Roamly - generate-trip-plan (Multi-Agent)
 //
 // Akis:  Orchestrator -> [Places Agent + Budget Agent] -> Planner Agent -> Validator Agent
+//                     -> Geocoder Agent (planin mekanlarini haritada bulur)
 //        (Validator sorun bulursa Planner'a bir kez geri bildirim gonderir)
 //
-// - Places Agent : Nominatim ile sehri bulur, Overpass (OpenStreetMap) ile gercek mekanlari ceker.
-// - Budget Agent : Kural tabanli; fiyat uydurmaz, butce seviyesine gore yonlendirme uretir.
-// - Planner Agent: Gemini'den JSON sema ile gun gun plan ister.
-// - Validator    : Gun sayisi, bos bolumler ve uydurma fiyat gibi sorunlari kontrol eder.
+// - Places Agent  : Nominatim ile sehri bulur; Overpass (OpenStreetMap) ile mekan listesi cekmeyi dener.
+//                   Overpass halka acik sunucularda sik sik kapali oldugu icin liste yalnizca ipucudur.
+// - Budget Agent  : Kural tabanli; fiyat uydurmaz, butce seviyesine gore yonlendirme uretir.
+// - Planner Agent : Gemini'den JSON sema ile gun gun plan ve kullandigi mekanlarin listesini ister.
+// - Validator     : Gun sayisi, bos bolumler ve uydurma fiyat gibi sorunlari kontrol eder.
+// - Geocoder Agent: Planlanan her mekani Nominatim'de arar; bulunanlar koordinatiyla haritaya gider,
+//                   bulunamayanlar "dogrulanamadi" olarak sayilir (uydurma koordinat yok).
 //
 // Planin veritabanina kaydi uygulama (Kotlin) tarafinda yapilir; bu fonksiyon yalnizca uretir.
 // Yanit: { trip_id, plan (duz metin), plan_json (yapilandirilmis) | null, warnings, agents }
@@ -18,8 +22,12 @@ const GEMINI_URL =
   `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 const USER_AGENT = "Roamly-App/1.0";
 const MAX_DAYS = 7;
-// Supabase istek suresi siniri icinde kalmak icin toplam butce (ms).
+// Supabase istek suresi siniri icinde kalmak icin zaman butceleri (ms).
 const RETRY_ONLY_BEFORE_MS = 70_000;
+const GEOCODE_DEADLINE_MS = 115_000;
+const MAX_LOOKUPS = 16;
+// Bulunan mekan sehir merkezinden bu kadar uzaksa yanlis eslesme sayilir.
+const MAX_PLACE_DISTANCE_KM = 15;
 
 // ---------------------------------------------------------------- Tipler
 
@@ -33,12 +41,22 @@ type Trip = {
   notes: string | null;
 };
 
-type Place = { name: string; category: string };
+type LatLon = { lat: number; lon: number };
 
-type PlacesResult = { places: Place[]; source: "openstreetmap" | "none" };
+type Place = { name: string; category: string; lat: number; lon: number; day?: number | null };
+
+type PlacesResult = {
+  /** Overpass'ten gelen mekanlar (ipucu); bos olabilir. */
+  places: Place[];
+  source: "openstreetmap" | "none";
+  /** Sehrin merkezi (harita icin); sehir bulunamazsa null. */
+  center: LatLon | null;
+};
 
 type BudgetLevel = "low" | "medium" | "high";
 type BudgetResult = { level: BudgetLevel; guidance: string[] };
+
+type PlannedPlace = { name: string; local_name: string; category: string; day: number | null };
 
 type PlanDay = {
   day: number;
@@ -49,7 +67,7 @@ type PlanDay = {
   notes: string[];
 };
 
-type PlanJson = { overview: string[]; days: PlanDay[] };
+type PlanJson = { overview: string[]; days: PlanDay[]; planned: PlannedPlace[] };
 
 type Validation = { issues: string[]; warnings: string[] };
 
@@ -65,11 +83,22 @@ function json(body: unknown, status = 200): Response {
   return Response.json(body, { status });
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 function daysBetween(start: string, end: string): number {
   const s = Date.parse(`${start}T00:00:00Z`);
   const e = Date.parse(`${end}T00:00:00Z`);
   if (Number.isNaN(s) || Number.isNaN(e) || e < s) return 1;
   return Math.floor((e - s) / 86_400_000) + 1;
+}
+
+function distanceKm(a: LatLon, b: LatLon): number {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(h));
 }
 
 async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
@@ -78,20 +107,32 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Pro
   return await res.json();
 }
 
-// ---------------------------------------------------------------- Places Agent
+// Nominatim kullanim kurali: saniyede en fazla 1 istek.
+let lastNominatimAt = 0;
+async function nominatimGet(url: string): Promise<unknown> {
+  const wait = 1_100 - (Date.now() - lastNominatimAt);
+  if (wait > 0) await sleep(wait);
+  lastNominatimAt = Date.now();
+  return await fetchJson(url, { headers: { "User-Agent": USER_AGENT } }, 6_000);
+}
 
-async function geocode(city: string, country: string): Promise<{ lat: number; lon: number } | null> {
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${
-    encodeURIComponent(`${city}, ${country}`)
-  }`;
-  const data = await fetchJson(url, { headers: { "User-Agent": USER_AGENT } }, 6_000) as
-    | { lat: string; lon: string }[]
-    | null;
-  const first = data?.[0];
+type NominatimHit = { lat: string; lon: string };
+
+function firstPoint(data: unknown): LatLon | null {
+  const first = (data as NominatimHit[] | null)?.[0];
   if (!first) return null;
   const lat = Number(first.lat);
   const lon = Number(first.lon);
   return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+}
+
+// ---------------------------------------------------------------- Places Agent
+
+async function geocodeCity(city: string, country: string): Promise<LatLon | null> {
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${
+    encodeURIComponent(`${city}, ${country}`)
+  }`;
+  return firstPoint(await nominatimGet(url));
 }
 
 const OVERPASS_ENDPOINTS = [
@@ -99,7 +140,12 @@ const OVERPASS_ENDPOINTS = [
   "https://overpass.kumi.systems/api/interpreter",
 ];
 
-type OsmElement = { tags?: Record<string, string> };
+type OsmElement = {
+  lat?: number;
+  lon?: number;
+  center?: { lat: number; lon: number };
+  tags?: Record<string, string>;
+};
 
 async function overpass(lat: number, lon: number): Promise<OsmElement[]> {
   const query = `[out:json][timeout:10];
@@ -133,34 +179,40 @@ function categoryOf(tags: Record<string, string>): string | null {
 }
 
 async function placesAgent(city: string, country: string): Promise<PlacesResult> {
-  const none: PlacesResult = { places: [], source: "none" };
+  let center: LatLon | null = null;
   try {
-    const point = await geocode(city, country);
-    if (!point) return none;
-    const elements = await overpass(point.lat, point.lon);
+    center = await geocodeCity(city, country);
+    if (!center) return { places: [], source: "none", center: null };
+    const elements = await overpass(center.lat, center.lon);
 
     const limits: Record<string, number> = { "gezilecek yer": 14, "müze": 8, "park": 5, "yemek": 8 };
-    const buckets: Record<string, { name: string; score: number }[]> = {};
+    const buckets: Record<string, { name: string; lat: number; lon: number; score: number }[]> = {};
     const seen = new Set<string>();
     for (const el of elements) {
       const tags = el.tags ?? {};
       const name = tags["name:tr"] ?? tags.name;
       const category = categoryOf(tags);
-      if (!name || !category || seen.has(name.toLowerCase())) continue;
+      // Dugumlerin koordinati lat/lon, alan ve iliskilerin koordinati center icindedir.
+      const lat = el.lat ?? el.center?.lat;
+      const lon = el.lon ?? el.center?.lon;
+      if (!name || !category || typeof lat !== "number" || typeof lon !== "number") continue;
+      if (seen.has(name.toLowerCase())) continue;
       seen.add(name.toLowerCase());
       // Wikipedia/Wikidata baglantisi olan mekanlar genellikle daha taninmis olur.
       const score = (tags.wikidata ? 2 : 0) + (tags.wikipedia ? 2 : 0) + (tags.website ? 1 : 0);
-      (buckets[category] ??= []).push({ name, score });
+      (buckets[category] ??= []).push({ name, lat, lon, score });
     }
     const places: Place[] = [];
     for (const [category, list] of Object.entries(buckets)) {
       list.sort((a, b) => b.score - a.score);
-      for (const item of list.slice(0, limits[category] ?? 5)) places.push({ name: item.name, category });
+      for (const item of list.slice(0, limits[category] ?? 5)) {
+        places.push({ name: item.name, category, lat: item.lat, lon: item.lon });
+      }
     }
-    return places.length > 0 ? { places, source: "openstreetmap" } : none;
+    return { places, source: places.length > 0 ? "openstreetmap" : "none", center };
   } catch (error) {
     console.error("Places agent error:", error instanceof Error ? error.message : error);
-    return none;
+    return { places: [], source: "none", center };
   }
 }
 
@@ -189,6 +241,8 @@ function budgetAgent(preference: string): BudgetResult {
 
 // ---------------------------------------------------------------- Planner Agent
 
+const CATEGORIES = ["gezilecek yer", "müze", "park", "yemek"];
+
 const PLAN_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -208,8 +262,21 @@ const PLAN_SCHEMA = {
         required: ["day", "title", "morning", "afternoon", "evening"],
       },
     },
+    places: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          name: { type: "STRING" },
+          local_name: { type: "STRING" },
+          category: { type: "STRING" },
+          day: { type: "INTEGER" },
+        },
+        required: ["name", "local_name", "category", "day"],
+      },
+    },
   },
-  required: ["overview", "days"],
+  required: ["overview", "days", "places"],
 };
 
 async function callGemini(
@@ -271,11 +338,16 @@ Kurallar:
 - Tamamen Türkçe yaz.
 - Tam olarak ${dayCount} gün üret; "day" alanı 1'den başlayıp artsın.
 - Her gün için morning, afternoon ve evening listelerinin her birine en az bir madde yaz. Maddeler kısa ve uygulanabilir olsun.
-- Mekan adı verirken öncelikle yukarıdaki listeyi kullan. Listede olmayan bir yer eklemen gerekirse maddenin sonuna " (doğrulanmadı)" ekle.
+- Mekan adı verirken yukarıdaki listeyi tercih et. Listede olmayan, gerçekten var olan ve iyi bilinen bir yer ekleyebilirsin; emin olmadığın yeri ekleme.
 - Fiyat, açılış saati veya bilet ücreti yazma; rakamla para birimi kullanma.
 - Konser ve festivalleri doğrulanmış etkinlik gibi gösterme; gerçek zamanlı veriye erişimin yok.
 - Günleri coğrafi olarak mantıklı grupla (aynı gün birbirine yakın yerler).
 - overview alanına 2-3 kısa genel not yaz.
+- places alanına planda adını verdiğin belirli mekanları yaz (en fazla ${MAX_LOOKUPS}; semt, meydan, müze, anıt, park, restoran olabilir):
+  - name: planda yazdığın Türkçe ad.
+  - local_name: o yerin haritalarda geçen yerel adı (ör. İtalya'da "Fontana di Trevi", Fransa'da "Tour Eiffel").
+  - category: şunlardan biri: ${CATEGORIES.join(", ")}.
+  - day: o mekânın planlandığı gün numarası.
 ${feedback.length > 0 ? `\nÖnceki denemede şu sorunlar bulundu, düzelt:\n${feedback.map((f) => `- ${f}`).join("\n")}\n` : ""}`;
 }
 
@@ -287,6 +359,22 @@ function asStringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter(Boolean)
     : [];
+}
+
+function asPlannedPlaces(value: unknown): PlannedPlace[] {
+  if (!Array.isArray(value)) return [];
+  const result: PlannedPlace[] = [];
+  for (const item of value as Record<string, unknown>[]) {
+    const name = typeof item?.name === "string" ? item.name.trim() : "";
+    if (!name) continue;
+    const local = typeof item.local_name === "string" ? item.local_name.trim() : "";
+    const category = typeof item.category === "string" && CATEGORIES.includes(item.category.trim().toLowerCase())
+      ? item.category.trim().toLowerCase()
+      : "gezilecek yer";
+    const day = typeof item.day === "number" && Number.isInteger(item.day) && item.day >= 1 ? item.day : null;
+    result.push({ name, local_name: local, category, day });
+  }
+  return result;
 }
 
 function parsePlanJson(text: string): PlanJson | null {
@@ -301,7 +389,7 @@ function parsePlanJson(text: string): PlanJson | null {
       evening: asStringArray(d.evening),
       notes: asStringArray(d.notes),
     }));
-    return { overview: asStringArray(raw.overview), days };
+    return { overview: asStringArray(raw.overview), days, planned: asPlannedPlaces(raw.places) };
   } catch {
     return null;
   }
@@ -387,6 +475,58 @@ function validatorAgent(plan: PlanJson, expectedDays: number): Validation {
     );
   }
   return { issues, warnings };
+}
+
+// ---------------------------------------------------------------- Geocoder Agent
+
+async function geocodePlace(query: string, city: string, center: LatLon): Promise<LatLon | null> {
+  const d = 0.3; // Sehir merkezi etrafinda yaklasik 33 km'lik kutu.
+  const viewbox = `${center.lon - d},${center.lat + d},${center.lon + d},${center.lat - d}`;
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&bounded=1&viewbox=${
+    encodeURIComponent(viewbox)
+  }&q=${encodeURIComponent(`${query}, ${city}`)}`;
+  return firstPoint(await nominatimGet(url));
+}
+
+async function geocoderAgent(
+  city: string,
+  center: LatLon,
+  planned: PlannedPlace[],
+  known: Place[],
+  startedAt: number,
+): Promise<{ places: Place[]; missing: number }> {
+  const byName = new Map(known.map((p) => [p.name.toLowerCase(), p]));
+  const places: Place[] = [];
+  const seen = new Set<string>();
+  let missing = 0;
+
+  for (const item of planned.slice(0, MAX_LOOKUPS)) {
+    const key = item.name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    // Overpass listesinde zaten varsa tekrar aramaya gerek yok.
+    const known1 = byName.get(item.local_name.toLowerCase()) ?? byName.get(key);
+    if (known1) {
+      places.push({ name: item.name, category: item.category, lat: known1.lat, lon: known1.lon, day: item.day });
+      continue;
+    }
+    if (Date.now() - startedAt > GEOCODE_DEADLINE_MS) {
+      missing++;
+      continue;
+    }
+    try {
+      const found = await geocodePlace(item.local_name || item.name, city, center);
+      if (found && distanceKm(center, found) <= MAX_PLACE_DISTANCE_KM) {
+        places.push({ name: item.name, category: item.category, lat: found.lat, lon: found.lon, day: item.day });
+      } else {
+        missing++;
+      }
+    } catch {
+      missing++;
+    }
+  }
+  return { places, missing };
 }
 
 // ---------------------------------------------------------------- Metin ciktisi
@@ -489,22 +629,39 @@ export default {
         }
       }
 
-      const agents = {
-        places: { source: places.source, count: places.places.length },
-        budget: { level: budget.level },
-        validator: { issues: validation?.issues ?? [] },
-      };
-
       if (plan && plan.days.length > 0) {
-        const warnings = [...(validation?.warnings ?? [])];
-        if (places.source === "none") {
-          warnings.push("Mekan verisi alınamadı; öneriler yapay zekânın genel bilgisine dayanıyor.");
+        // Planlanan mekanlari haritada bul (koordinat yalnizca gercek bir eslesmeden gelir).
+        let mapPlaces: Place[] = [];
+        let missing = 0;
+        if (places.center) {
+          const geo = await geocoderAgent(
+            trip.destination_city,
+            places.center,
+            plan.planned,
+            places.places,
+            startedAt,
+          );
+          mapPlaces = geo.places;
+          missing = geo.missing;
         }
+
+        const warnings = [...(validation?.warnings ?? [])];
+        if (!places.center) warnings.push("Şehir haritada bulunamadı; harita gösterilemiyor.");
+        else if (missing > 0) warnings.push(`${missing} mekan haritada bulunamadı.`);
         if (truncated) warnings.push(`Seyahat ${totalDays} gün; yalnızca ilk ${MAX_DAYS} gün planlandı.`);
+
+        const agents = {
+          places: { source: places.source, hints: places.places.length },
+          budget: { level: budget.level },
+          validator: { issues: validation?.issues ?? [] },
+          geocoder: { resolved: mapPlaces.length, missing },
+        };
+        const { planned: _planned, ...planOut } = plan;
         return json({
           trip_id: trip.id,
           plan: renderText(plan),
-          plan_json: { ...plan, warnings },
+          // Harita ekrani places ve center alanlarini kayitli plandan okur.
+          plan_json: { ...planOut, warnings, places: mapPlaces, center: places.center },
           warnings,
           agents,
         });
@@ -512,7 +669,7 @@ export default {
 
       // JSON uretilemedi: eski duz metin yoluna dus.
       const text = await plainTextPlan(apiKey, trip, interests);
-      return json({ trip_id: trip.id, plan: text, plan_json: null, warnings: [], agents });
+      return json({ trip_id: trip.id, plan: text, plan_json: null, warnings: [], agents: {} });
     } catch (error) {
       if (error instanceof GeminiError) {
         return json(

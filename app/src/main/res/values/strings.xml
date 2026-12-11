@@ -200,6 +200,10 @@
     <string name="ai_plan_warning_title">Önemli uyarı</string>
     <string name="ai_plan_warning">Yapay zekâ önerileri hatalı veya güncel olmayabilir. Çalışma saatlerini, fiyatları ve müsaitlik durumunu gitmeden önce mutlaka kontrol et. Etkinlik veya konser bilgileri doğrulanmış veri değildir.</string>
     <string name="ai_plan_validation_title">Kontrol notları</string>
+    <string name="ai_plan_open_map">Haritada göster</string>
+    <string name="map_title">Harita</string>
+    <string name="map_no_data">Bu seyahat için kayıtlı harita verisi yok. Planı yeniden oluşturunca mekanlar burada görünecek.</string>
+    <string name="map_no_places">Planındaki mekanlar haritada bulunamadı. Yalnızca şehir merkezi gösteriliyor.</string>
     <string name="ai_plan_overview">Genel bakış</string>
     <string name="ai_plan_day">%1$d. Gün</string>
     <string name="ai_plan_morning">Sabah</string>

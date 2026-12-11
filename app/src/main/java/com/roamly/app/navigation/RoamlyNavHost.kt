@@ -27,6 +27,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.roamly.app.ui.map.TripMapScreen
 import com.roamly.app.R
 import com.roamly.app.model.SessionState
 import com.roamly.app.ui.aiplan.AiTripPlanScreen
@@ -182,8 +184,15 @@ fun RoamlyNavHost(
                     },
                 )
             }
-            composable<RoamlyRoute.AiTripPlan> {
-                AiTripPlanScreen(onBack = navController::popBackStack)
+            composable<RoamlyRoute.AiTripPlan> { entry ->
+                val tripId = entry.toRoute<RoamlyRoute.AiTripPlan>().tripId
+                AiTripPlanScreen(
+                    onBack = navController::popBackStack,
+                    onOpenMap = { navController.navigate(RoamlyRoute.TripMap(tripId)) },
+                )
+            }
+            composable<RoamlyRoute.TripMap> {
+                TripMapScreen(onBack = navController::popBackStack)
             }
             composable<RoamlyRoute.EditTrip> {
                 EditTripScreen(
