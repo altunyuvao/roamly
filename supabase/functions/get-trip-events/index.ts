@@ -15,9 +15,10 @@
 
 import { withSupabase } from "npm:@supabase/server@1";
 
-const GEMINI_MODEL = "gemini-3.1-flash-lite";
-const GEMINI_URL =
-  `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+// Arama (grounding) kotasi modele gore ayri sayilir; biri dolarsa siradakini deneriz.
+const GEMINI_MODELS = ["gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-3-flash"];
+const geminiUrl = (model: string) =>
+  `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 const MAX_RANGE_DAYS = 30;
 const MAX_EVENTS = 20;
 
@@ -62,8 +63,29 @@ Kurallar:
 `;
 }
 
+// Kota (429) veya model bulunamadi/desteklenmiyor (404/400) durumunda siradaki modele gec.
 async function callGemini(apiKey: string, prompt: string): Promise<{ text: string; chunks: GroundingChunk[] }> {
-  const res = await fetch(GEMINI_URL, {
+  let lastError: GeminiError | null = null;
+  for (const model of GEMINI_MODELS) {
+    try {
+      return await callGeminiModel(apiKey, prompt, model);
+    } catch (error) {
+      if (error instanceof GeminiError && [429, 404, 400].includes(error.status)) {
+        lastError = error;
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError ?? new GeminiError(502);
+}
+
+async function callGeminiModel(
+  apiKey: string,
+  prompt: string,
+  model: string,
+): Promise<{ text: string; chunks: GroundingChunk[] }> {
+  const res = await fetch(geminiUrl(model), {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
@@ -74,7 +96,7 @@ async function callGemini(apiKey: string, prompt: string): Promise<{ text: strin
     signal: AbortSignal.timeout(60_000),
   });
   if (!res.ok) {
-    console.error("Gemini HTTP status:", res.status);
+    console.error("Gemini HTTP status:", res.status, "model:", model);
     throw new GeminiError(res.status);
   }
   const result = await res.json();
