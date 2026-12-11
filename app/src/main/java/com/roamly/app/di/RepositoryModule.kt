@@ -45,4 +45,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindAiPlanRepository(impl: AiPlanRepositoryImpl): AiPlanRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindEventsRepository(impl: com.roamly.app.data.repository.EventsRepositoryImpl): com.roamly.app.domain.repository.EventsRepository
 }

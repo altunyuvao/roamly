@@ -58,6 +58,7 @@ import com.roamly.app.ui.trips.formatTrip
 fun AiTripPlanScreen(
     onBack: () -> Unit,
     onOpenMap: () -> Unit,
+    onOpenEvents: () -> Unit,
     viewModel: AiTripPlanViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -79,6 +80,7 @@ fun AiTripPlanScreen(
         onBack = onBack,
         onGenerate = viewModel::generate,
         onOpenMap = onOpenMap,
+        onOpenEvents = onOpenEvents,
     )
 }
 
@@ -91,6 +93,7 @@ private fun AiTripPlanContent(
     onBack: () -> Unit,
     onGenerate: () -> Unit,
     onOpenMap: () -> Unit,
+    onOpenEvents: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -121,6 +124,7 @@ private fun AiTripPlanContent(
                     isGenerating = uiState.isGenerating,
                     onRegenerate = onGenerate,
                     onOpenMap = onOpenMap,
+                    onOpenEvents = onOpenEvents,
                 )
                 uiState.isGenerating -> GeneratingState(Modifier.align(Alignment.Center))
                 else -> Column(
@@ -173,6 +177,7 @@ private fun PlanBody(
     isGenerating: Boolean,
     onRegenerate: () -> Unit,
     onOpenMap: () -> Unit,
+    onOpenEvents: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -205,6 +210,10 @@ private fun PlanBody(
             Icon(Icons.Filled.Map, contentDescription = null)
             Spacer(Modifier.size(8.dp))
             Text(stringResource(R.string.ai_plan_open_map))
+        }
+
+        OutlinedButton(onClick = onOpenEvents, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.ai_plan_open_events))
         }
 
         OutlinedButton(onClick = onRegenerate, enabled = !isGenerating, modifier = Modifier.fillMaxWidth()) {

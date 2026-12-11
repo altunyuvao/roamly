@@ -28,6 +28,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.roamly.app.ui.events.EventsScreen
 import com.roamly.app.ui.map.TripMapScreen
 import com.roamly.app.R
 import com.roamly.app.model.SessionState
@@ -86,7 +87,9 @@ fun RoamlyNavHost(
                 current.hasRoute<RoamlyRoute.CreateTrip>() ||
                 current.hasRoute<RoamlyRoute.TripDetails>() ||
                 current.hasRoute<RoamlyRoute.EditTrip>() ||
-                current.hasRoute<RoamlyRoute.AiTripPlan>()
+                current.hasRoute<RoamlyRoute.AiTripPlan>() ||
+                current.hasRoute<RoamlyRoute.TripMap>() ||
+                current.hasRoute<RoamlyRoute.EventsList>()
             )
         val onResetPassword = current?.hasRoute<RoamlyRoute.ResetPassword>() == true
         when (sessionState) {
@@ -189,7 +192,11 @@ fun RoamlyNavHost(
                 AiTripPlanScreen(
                     onBack = navController::popBackStack,
                     onOpenMap = { navController.navigate(RoamlyRoute.TripMap(tripId)) },
+                    onOpenEvents = { navController.navigate(RoamlyRoute.EventsList(tripId)) },
                 )
+            }
+            composable<RoamlyRoute.EventsList> {
+                EventsScreen(onBack = navController::popBackStack)
             }
             composable<RoamlyRoute.TripMap> {
                 TripMapScreen(onBack = navController::popBackStack)
