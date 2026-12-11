@@ -4,12 +4,12 @@
 //                     -> Geocoder Agent (planin mekanlarini haritada bulur)
 //        (Validator sorun bulursa Planner'a bir kez geri bildirim gonderir)
 //
-// - Places Agent  : Nominatim ile sehri bulur; Overpass (OpenStreetMap) ile mekan listesi cekmeyi dener.
+// - Places Agent  : Open-Meteo ile sehri bulur; Overpass (OpenStreetMap) ile mekan listesi cekmeyi dener.
 //                   Overpass halka acik sunucularda sik sik kapali oldugu icin liste yalnizca ipucudur.
 // - Budget Agent  : Kural tabanli; fiyat uydurmaz, butce seviyesine gore yonlendirme uretir.
 // - Planner Agent : Gemini'den JSON sema ile gun gun plan ve kullandigi mekanlarin listesini ister.
 // - Validator     : Gun sayisi, bos bolumler ve uydurma fiyat gibi sorunlari kontrol eder.
-// - Geocoder Agent: Planlanan her mekani Nominatim'de arar; bulunanlar koordinatiyla haritaya gider,
+// - Geocoder Agent: Planlanan her mekani Photon'da arar; bulunanlar koordinatiyla haritaya gider,
 //                   bulunamayanlar "dogrulanamadi" olarak sayilir (uydurma koordinat yok).
 //
 // Planin veritabanina kaydi uygulama (Kotlin) tarafinda yapilir; bu fonksiyon yalnizca uretir.
@@ -107,32 +107,31 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Pro
   return await res.json();
 }
 
-// Nominatim kullanim kurali: saniyede en fazla 1 istek.
-let lastNominatimAt = 0;
-async function nominatimGet(url: string): Promise<unknown> {
-  const wait = 1_100 - (Date.now() - lastNominatimAt);
+// Photon icin nazik davran: istekler arasinda kisa bekleme.
+let lastGeoAt = 0;
+async function geoGet(url: string): Promise<unknown> {
+  const wait = 300 - (Date.now() - lastGeoAt);
   if (wait > 0) await sleep(wait);
-  lastNominatimAt = Date.now();
+  lastGeoAt = Date.now();
   return await fetchJson(url, { headers: { "User-Agent": USER_AGENT } }, 6_000);
-}
-
-type NominatimHit = { lat: string; lon: string };
-
-function firstPoint(data: unknown): LatLon | null {
-  const first = (data as NominatimHit[] | null)?.[0];
-  if (!first) return null;
-  const lat = Number(first.lat);
-  const lon = Number(first.lon);
-  return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
 }
 
 // ---------------------------------------------------------------- Places Agent
 
+// Nominatim bulut sunucularina 403 verdigi icin Open-Meteo (sehir) ve Photon (mekan) kullaniliyor.
 async function geocodeCity(city: string, country: string): Promise<LatLon | null> {
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${
-    encodeURIComponent(`${city}, ${country}`)
+  const url = `https://geocoding-api.open-meteo.com/v1/search?count=5&language=tr&format=json&name=${
+    encodeURIComponent(city)
   }`;
-  return firstPoint(await nominatimGet(url));
+  const data = await fetchJson(url, { headers: { "User-Agent": USER_AGENT } }, 6_000) as {
+    results?: { latitude: number; longitude: number; country?: string }[];
+  };
+  const results = data.results ?? [];
+  const wanted = country.trim().toLowerCase();
+  const hit = results.find((r) => (r.country ?? "").toLowerCase() === wanted) ?? results[0];
+  return hit && Number.isFinite(hit.latitude) && Number.isFinite(hit.longitude)
+    ? { lat: hit.latitude, lon: hit.longitude }
+    : null;
 }
 
 const OVERPASS_ENDPOINTS = [
@@ -479,13 +478,15 @@ function validatorAgent(plan: PlanJson, expectedDays: number): Validation {
 
 // ---------------------------------------------------------------- Geocoder Agent
 
-async function geocodePlace(query: string, city: string, center: LatLon): Promise<LatLon | null> {
+async function geocodePlace(query: string, _city: string, center: LatLon): Promise<LatLon | null> {
   const d = 0.3; // Sehir merkezi etrafinda yaklasik 33 km'lik kutu.
-  const viewbox = `${center.lon - d},${center.lat + d},${center.lon + d},${center.lat - d}`;
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&bounded=1&viewbox=${
-    encodeURIComponent(viewbox)
-  }&q=${encodeURIComponent(`${query}, ${city}`)}`;
-  return firstPoint(await nominatimGet(url));
+  const bbox = `${center.lon - d},${center.lat - d},${center.lon + d},${center.lat + d}`;
+  const url = `https://photon.komoot.io/api/?limit=1&lat=${center.lat}&lon=${center.lon}&bbox=${bbox}&q=${
+    encodeURIComponent(query)
+  }`;
+  const data = await geoGet(url) as { features?: { geometry?: { coordinates?: number[] } }[] };
+  const c = data.features?.[0]?.geometry?.coordinates;
+  return c && Number.isFinite(c[0]) && Number.isFinite(c[1]) ? { lat: c[1], lon: c[0] } : null;
 }
 
 async function geocoderAgent(
