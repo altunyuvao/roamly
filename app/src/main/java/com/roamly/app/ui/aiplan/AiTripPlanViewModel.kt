@@ -31,12 +31,16 @@ data class AiTripPlanUiState(
     /** When this app session last received a fresh plan; null until then. */
     val updatedAt: java.time.LocalTime? = null,
     @param:StringRes val error: Int? = null,
+    val isSavingExpense: Boolean = false,
+    /** Set after a successful add so the dialog closes and a message shows. */
+    val expenseAdded: Boolean = false,
 )
 
 @HiltViewModel
 class AiTripPlanViewModel @Inject constructor(
     private val aiPlanRepository: AiPlanRepository,
     private val tripRepository: TripRepository,
+    private val expenseRepository: com.roamly.app.domain.repository.ExpenseRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -101,6 +105,19 @@ class AiTripPlanViewModel @Inject constructor(
             )
         }
     }
+
+    fun addExpense(expense: com.roamly.app.model.NewExpense) {
+        if (_uiState.value.isSavingExpense) return
+        _uiState.update { it.copy(isSavingExpense = true) }
+        viewModelScope.launch {
+            expenseRepository.addExpense(tripId, expense).fold(
+                onSuccess = { _uiState.update { it.copy(isSavingExpense = false, expenseAdded = true) } },
+                onFailure = { _uiState.update { it.copy(isSavingExpense = false, error = R.string.error_unknown) } },
+            )
+        }
+    }
+
+    fun onExpenseAddedHandled() = _uiState.update { it.copy(expenseAdded = false) }
 
     fun onErrorShown() = _uiState.update { it.copy(error = null) }
 

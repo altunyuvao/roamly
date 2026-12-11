@@ -75,6 +75,13 @@ fun AiTripPlanScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val errorText = uiState.error?.let { stringResource(it) }
+    val addedText = stringResource(R.string.plan_spent_added)
+    LaunchedEffect(uiState.expenseAdded) {
+        if (uiState.expenseAdded) {
+            viewModel.onExpenseAddedHandled()
+            snackbarHostState.showSnackbar(addedText)
+        }
+    }
 
     // With no plan on screen the error is shown in place, with a retry button; otherwise as a snackbar.
     LaunchedEffect(errorText, uiState.plan) {
@@ -93,6 +100,9 @@ fun AiTripPlanScreen(
         onRegenerateDay = viewModel::regenerateDay,
         onOpenMap = onOpenMap,
         onOpenAssistant = onOpenAssistant,
+        onAddExpense = viewModel::addExpense,
+        isSavingExpense = uiState.isSavingExpense,
+        expenseAdded = uiState.expenseAdded,
     )
 }
 
@@ -107,6 +117,9 @@ private fun AiTripPlanContent(
     onRegenerateDay: (Int, String) -> Unit,
     onOpenMap: () -> Unit,
     onOpenAssistant: () -> Unit,
+    onAddExpense: (com.roamly.app.model.NewExpense) -> Unit,
+    isSavingExpense: Boolean,
+    expenseAdded: Boolean,
 ) {
     Scaffold(
         topBar = {
@@ -141,6 +154,9 @@ private fun AiTripPlanContent(
                     onRegenerateDay = onRegenerateDay,
                     onOpenMap = onOpenMap,
                     onOpenAssistant = onOpenAssistant,
+                    onAddExpense = onAddExpense,
+                    isSavingExpense = isSavingExpense,
+                    expenseAdded = expenseAdded,
                 )
                 uiState.isGenerating -> GeneratingState(Modifier.align(Alignment.Center))
                 else -> Column(
@@ -197,7 +213,12 @@ private fun PlanBody(
     onRegenerateDay: (Int, String) -> Unit,
     onOpenMap: () -> Unit,
     onOpenAssistant: () -> Unit,
+    onAddExpense: (com.roamly.app.model.NewExpense) -> Unit,
+    isSavingExpense: Boolean,
+    expenseAdded: Boolean,
 ) {
+    var expenseFor by remember { mutableStateOf<Pair<com.roamly.app.model.ExpenseCategory, String>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(expenseAdded) { if (expenseAdded) expenseFor = null }
     var dayDialog by remember { mutableStateOf<Int?>(null) }
     val busy = isGenerating || regeneratingDay != null
     Column(
@@ -248,6 +269,7 @@ private fun PlanBody(
                 isRegenerating = regeneratingDay == day.number,
                 canRegenerate = !busy,
                 onRegenerate = { dayDialog = day.number },
+                onSpent = { cat, note -> expenseFor = cat to note },
             )
         }
 
@@ -272,6 +294,16 @@ private fun PlanBody(
             Spacer(Modifier.size(8.dp))
             Text(stringResource(if (isGenerating) R.string.ai_plan_generating else R.string.ai_plan_regenerate))
         }
+    }
+
+    expenseFor?.let { (cat, note) ->
+        com.roamly.app.ui.expenses.AddExpenseDialog(
+            isSaving = isSavingExpense,
+            onDismiss = { expenseFor = null },
+            onSave = onAddExpense,
+            initialCategory = cat,
+            initialNote = note,
+        )
     }
 
     dayDialog?.let { number ->
@@ -380,7 +412,13 @@ private fun ValidationNotes(warnings: List<String>) {
 }
 
 @Composable
-private fun DayCard(day: PlanDay, isRegenerating: Boolean, canRegenerate: Boolean, onRegenerate: () -> Unit) {
+private fun DayCard(
+    day: PlanDay,
+    isRegenerating: Boolean,
+    canRegenerate: Boolean,
+    onRegenerate: () -> Unit,
+    onSpent: (com.roamly.app.model.ExpenseCategory, String) -> Unit,
+) {
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
@@ -424,7 +462,7 @@ private fun DayCard(day: PlanDay, isRegenerating: Boolean, canRegenerate: Boolea
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             day.slots.forEach { slot ->
                 HorizontalDivider()
-                SlotRow(slot)
+                SlotRow(slot, onSpent)
             }
             if (day.notes.isNotEmpty()) {
                 HorizontalDivider()
@@ -441,7 +479,7 @@ private fun DayCard(day: PlanDay, isRegenerating: Boolean, canRegenerate: Boolea
 }
 
 @Composable
-private fun SlotRow(slot: PlanSlot) {
+private fun SlotRow(slot: PlanSlot, onSpent: (com.roamly.app.model.ExpenseCategory, String) -> Unit) {
     val (icon, label) = slot.part.presentation()
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
@@ -452,6 +490,14 @@ private fun SlotRow(slot: PlanSlot) {
                 color = MaterialTheme.colorScheme.secondary,
             )
             slot.lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            androidx.compose.material3.TextButton(
+                onClick = {
+                    val cat = if (slot.part == DayPart.Evening) com.roamly.app.model.ExpenseCategory.Food
+                    else com.roamly.app.model.ExpenseCategory.Activity
+                    onSpent(cat, slot.lines.firstOrNull().orEmpty().take(60))
+                },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+            ) { Text("💸 " + stringResource(R.string.plan_spent_here), style = MaterialTheme.typography.labelLarge) }
         }
     }
 }

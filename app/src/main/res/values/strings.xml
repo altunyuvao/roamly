@@ -334,4 +334,12 @@
     <string name="home_next_trip">Sıradaki seyahatin</string>
     <string name="home_trip_days_left">%1$d gün kaldı</string>
     <string name="home_trip_ongoing">Seyahatin sürüyor</string>
+    <string name="budget_per_day">Kalan bütçe: günde yaklaşık %1$s (%2$d gün kaldı)</string>
+    <string name="budget_today_ok">Bugün %1$s harcadın, günlük payın içindesin.</string>
+    <string name="budget_today_over">Bugün %1$s harcadın, günlük payını geçtin.</string>
+    <string name="budget_suggest">Bu bütçeye uygun öner</string>
+    <string name="budget_suggest_title">Bütçene uygun öneriler</string>
+    <string name="budget_suggest_loading">Öneriler hazırlanıyor…</string>
+    <string name="plan_spent_here">Harcadım</string>
+    <string name="plan_spent_added">Harcama eklendi.</string>
 </resources>

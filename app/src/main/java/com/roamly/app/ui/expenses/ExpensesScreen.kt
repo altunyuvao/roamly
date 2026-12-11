@@ -112,6 +112,29 @@ fun ExpensesScreen(
         )
     }
 
+    uiState.suggestFor?.let { cat ->
+        AlertDialog(
+            onDismissRequest = viewModel::closeSuggestion,
+            title = { Text("${cat.emoji()} " + stringResource(R.string.budget_suggest_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    when {
+                        uiState.suggestLoading -> Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                            Text(stringResource(R.string.budget_suggest_loading))
+                        }
+                        uiState.suggestError != null -> Text(stringResource(uiState.suggestError!!))
+                        else -> Text(uiState.suggestText.orEmpty().replace("**", "").replace(Regex("(?m)^\\s*\\*\\s+"), "• "))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = viewModel::closeSuggestion) { Text(stringResource(R.string.action_close)) } },
+        )
+    }
+
     if (showBudget) {
         BudgetDialog(
             existing = uiState.budgets,
@@ -154,7 +177,7 @@ fun ExpensesScreen(
                     Text(stringResource(uiState.loadError!!), textAlign = TextAlign.Center)
                     Button(onClick = viewModel::load) { Text(stringResource(R.string.action_retry)) }
                 }
-                else -> ExpensesList(uiState.expenses, uiState.budgets, onEditBudget = { showBudget = true }, onDelete = viewModel::delete)
+                else -> ExpensesList(uiState.expenses, uiState.budgets, uiState.trip, onEditBudget = { showBudget = true }, onSuggest = viewModel::suggest, onDelete = viewModel::delete)
             }
         }
     }
@@ -164,7 +187,9 @@ fun ExpensesScreen(
 private fun ExpensesList(
     expenses: List<TripExpense>,
     budgets: List<CategoryBudget>,
+    trip: com.roamly.app.model.Trip?,
     onEditBudget: () -> Unit,
+    onSuggest: (CategoryBudget) -> Unit,
     onDelete: (String) -> Unit,
 ) {
     LazyColumn(
@@ -174,7 +199,7 @@ private fun ExpensesList(
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { BudgetCard(budgets, expenses, onEditBudget) }
+        item { BudgetCard(budgets, expenses, trip, onEditBudget, onSuggest) }
         if (expenses.isEmpty()) {
             item {
                 Text(
@@ -194,7 +219,14 @@ private fun ExpensesList(
 
 /** Budgets per category with how much of each is used; explains that the AI plans around them. */
 @Composable
-private fun BudgetCard(budgets: List<CategoryBudget>, expenses: List<TripExpense>, onEdit: () -> Unit) {
+private fun BudgetCard(
+    budgets: List<CategoryBudget>,
+    expenses: List<TripExpense>,
+    trip: com.roamly.app.model.Trip?,
+    onEdit: () -> Unit,
+    onSuggest: (CategoryBudget) -> Unit,
+) {
+    val today = java.time.LocalDate.now()
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
         colors = androidx.compose.material3.CardDefaults.elevatedCardColors(
@@ -249,6 +281,37 @@ private fun BudgetCard(budgets: List<CategoryBudget>, expenses: List<TripExpense
                             style = MaterialTheme.typography.labelMedium,
                             color = barColor,
                         )
+                    }
+                    val daysLeft = trip?.let { t ->
+                        when {
+                            today.isAfter(t.endDate) -> 0L
+                            today.isBefore(t.startDate) -> java.time.temporal.ChronoUnit.DAYS.between(t.startDate, t.endDate) + 1
+                            else -> java.time.temporal.ChronoUnit.DAYS.between(today, t.endDate) + 1
+                        }
+                    } ?: 0L
+                    if (!over && daysLeft > 0) {
+                        val perDay = (b.amount - spent) / daysLeft
+                        val todaySpent = expenses
+                            .filter { it.category == b.category && it.currency == b.currency && it.spentOn == today }
+                            .sumOf { it.amount }
+                        Text(
+                            stringResource(R.string.budget_per_day, formatMoney(perDay, b.currency), daysLeft.toInt()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        if (todaySpent > 0) {
+                            Text(
+                                stringResource(
+                                    if (todaySpent > perDay) R.string.budget_today_over else R.string.budget_today_ok,
+                                    formatMoney(todaySpent, b.currency),
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (todaySpent > perDay) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+                            )
+                        }
+                    }
+                    TextButton(onClick = { onSuggest(b) }) {
+                        Text("✨ " + stringResource(R.string.budget_suggest))
                     }
                 }
             }
@@ -381,11 +444,17 @@ private fun ExpenseRow(expense: TripExpense, onDelete: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddExpenseDialog(isSaving: Boolean, onDismiss: () -> Unit, onSave: (NewExpense) -> Unit) {
+internal fun AddExpenseDialog(
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (NewExpense) -> Unit,
+    initialCategory: ExpenseCategory = ExpenseCategory.Food,
+    initialNote: String = "",
+) {
     var amountText by rememberSaveable { mutableStateOf("") }
     var currency by rememberSaveable { mutableStateOf(ExpenseCurrency.TRY) }
-    var category by rememberSaveable { mutableStateOf(ExpenseCategory.Food) }
-    var note by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf(initialCategory) }
+    var note by rememberSaveable { mutableStateOf(initialNote) }
     var showAmountError by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(

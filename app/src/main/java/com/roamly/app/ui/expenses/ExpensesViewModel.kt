@@ -6,7 +6,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.roamly.app.R
+import com.roamly.app.domain.repository.AssistantRepository
+import com.roamly.app.domain.repository.ChatTurn
 import com.roamly.app.domain.repository.ExpenseRepository
+import com.roamly.app.domain.repository.TripRepository
+import com.roamly.app.model.Trip
+import com.roamly.app.ui.assistant.messageRes
 import com.roamly.app.model.CategoryBudget
 import com.roamly.app.model.ExpenseCategory
 import com.roamly.app.model.ExpenseError
@@ -26,6 +31,12 @@ data class ExpensesUiState(
     val isLoading: Boolean = true,
     val expenses: List<TripExpense> = emptyList(),
     val budgets: List<CategoryBudget> = emptyList(),
+    val trip: Trip? = null,
+    /** The category whose AI suggestions are open (loading or shown); null when closed. */
+    val suggestFor: ExpenseCategory? = null,
+    val suggestLoading: Boolean = false,
+    val suggestText: String? = null,
+    @param:StringRes val suggestError: Int? = null,
     /** Loading the list failed. */
     @param:StringRes val loadError: Int? = null,
     val isSaving: Boolean = false,
@@ -38,6 +49,8 @@ data class ExpensesUiState(
 @HiltViewModel
 class ExpensesViewModel @Inject constructor(
     private val expenseRepository: ExpenseRepository,
+    private val tripRepository: TripRepository,
+    private val assistantRepository: AssistantRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -50,7 +63,31 @@ class ExpensesViewModel @Inject constructor(
         load()
     }
 
+    fun suggest(budget: CategoryBudget) {
+        if (_uiState.value.suggestLoading) return
+        val spent = _uiState.value.expenses
+            .filter { it.category == budget.category && it.currency == budget.currency }.sumOf { it.amount }
+        val left = (budget.amount - spent).coerceAtLeast(0.0)
+        val city = _uiState.value.trip?.destinationCity ?: "bu şehir"
+        val prompt = "${budget.category.promptName()} için toplam bütçem ${budget.amount.toInt()} ${budget.currency.code}; " +
+            "şimdiye kadar ${spent.toInt()} ${budget.currency.code} harcadım, kalan ${left.toInt()} ${budget.currency.code}. " +
+            "$city içinde kalan bütçeme uygun 5 somut yer öner (gerçek, bilinen yerler). Her biri için tahmini kişi başı fiyatı " +
+            "ve neden uygun olduğunu kısaca yaz. Madde madde ve kısa tut."
+        _uiState.update { it.copy(suggestFor = budget.category, suggestLoading = true, suggestText = null, suggestError = null) }
+        viewModelScope.launch {
+            assistantRepository.reply(listOf(ChatTurn(true, prompt)), tripId).fold(
+                onSuccess = { t -> _uiState.update { it.copy(suggestLoading = false, suggestText = t) } },
+                onFailure = { e -> _uiState.update { it.copy(suggestLoading = false, suggestError = e.messageRes()) } },
+            )
+        }
+    }
+
+    fun closeSuggestion() = _uiState.update { it.copy(suggestFor = null, suggestText = null, suggestError = null) }
+
     fun load() {
+        viewModelScope.launch {
+            tripRepository.getTrip(tripId).onSuccess { t -> _uiState.update { it.copy(trip = t) } }
+        }
         if (_uiState.value.expenses.isEmpty()) _uiState.update { it.copy(isLoading = true, loadError = null) }
         viewModelScope.launch {
             expenseRepository.getBudgets(tripId).onSuccess { b -> _uiState.update { it.copy(budgets = b) } }
@@ -117,4 +154,13 @@ private fun Throwable.expenseMessageRes(): Int = when ((this as? ExpenseExceptio
     ExpenseError.NotSignedIn -> R.string.error_profile_signed_out
     ExpenseError.Network -> R.string.error_network
     ExpenseError.Unknown, null -> R.string.error_unknown
+}
+
+private fun ExpenseCategory.promptName(): String = when (this) {
+    ExpenseCategory.Food -> "Yemek-içmek"
+    ExpenseCategory.Transport -> "Şehir içi ulaşım"
+    ExpenseCategory.Stay -> "Konaklama"
+    ExpenseCategory.Activity -> "Aktiviteler ve giriş ücretleri"
+    ExpenseCategory.Shopping -> "Alışveriş"
+    ExpenseCategory.Other -> "Diğer harcamalar"
 }
