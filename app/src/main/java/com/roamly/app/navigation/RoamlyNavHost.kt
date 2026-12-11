@@ -89,7 +89,8 @@ fun RoamlyNavHost(
                 current.hasRoute<RoamlyRoute.EditTrip>() ||
                 current.hasRoute<RoamlyRoute.AiTripPlan>() ||
                 current.hasRoute<RoamlyRoute.TripMap>() ||
-                current.hasRoute<RoamlyRoute.EventsList>()
+                current.hasRoute<RoamlyRoute.EventsList>() ||
+                current.hasRoute<RoamlyRoute.Expenses>()
             )
         val onResetPassword = current?.hasRoute<RoamlyRoute.ResetPassword>() == true
         when (sessionState) {
@@ -181,6 +182,7 @@ fun RoamlyNavHost(
                     onBack = navController::popBackStack,
                     onEdit = { navController.navigate(RoamlyRoute.EditTrip(it)) },
                     onGeneratePlan = { navController.navigate(RoamlyRoute.AiTripPlan(it)) },
+                    onOpenExpenses = { navController.navigate(RoamlyRoute.Expenses(it)) },
                     onDeleted = {
                         navController.previousBackStackEntry?.savedStateHandle?.set(TripEvents.KEY, TripEvents.DELETED)
                         navController.popBackStack()
@@ -194,6 +196,9 @@ fun RoamlyNavHost(
                     onOpenMap = { navController.navigate(RoamlyRoute.TripMap(tripId)) },
                     onOpenEvents = { navController.navigate(RoamlyRoute.EventsList(tripId)) },
                 )
+            }
+            composable<RoamlyRoute.Expenses> {
+                com.roamly.app.ui.expenses.ExpensesScreen(onBack = navController::popBackStack)
             }
             composable<RoamlyRoute.EventsList> {
                 EventsScreen(onBack = navController::popBackStack)

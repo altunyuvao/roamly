@@ -26,5 +26,6 @@ sealed interface RoamlyRoute {
     @Serializable data class AiTripPlan(val tripId: String) : RoamlyRoute
     @Serializable data class TripMap(val tripId: String) : RoamlyRoute
     @Serializable data class EventsList(val tripId: String) : RoamlyRoute
+    @Serializable data class Expenses(val tripId: String) : RoamlyRoute
     @Serializable data class EditTrip(val tripId: String) : RoamlyRoute
 }

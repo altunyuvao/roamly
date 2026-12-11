@@ -223,6 +223,23 @@
     <string name="error_ai_service">Yapay zekâ servisi şu anda yanıt veremiyor. Lütfen biraz sonra tekrar dene.</string>
     <string name="error_ai_empty">Plan oluşturulamadı; servis boş bir yanıt döndürdü. Lütfen tekrar dene.</string>
 
+    <string name="trip_action_expenses">Harcamaları takip et</string>
+    <string name="expenses_title">Harcamalar</string>
+    <string name="expenses_add">Harcama ekle</string>
+    <string name="expenses_save">Ekle</string>
+    <string name="expenses_total">Toplam harcama</string>
+    <string name="expenses_empty">Henüz harcama eklemedin. Yemek, ulaşım, konaklama gibi harcamalarını buraya yazarak toplamı takip edebilirsin.</string>
+    <string name="expenses_amount_label">Tutar</string>
+    <string name="expenses_category_label">Kategori</string>
+    <string name="expenses_note_label">Not (isteğe bağlı)</string>
+    <string name="expenses_error_amount">Geçerli bir tutar gir.</string>
+    <string name="expense_food">Yemek</string>
+    <string name="expense_transport">Ulaşım</string>
+    <string name="expense_stay">Konaklama</string>
+    <string name="expense_activity">Etkinlik</string>
+    <string name="expense_shopping">Alışveriş</string>
+    <string name="expense_other">Diğer</string>
+
     <string name="weather_title">Hava durumu</string>
     <string name="weather_source_forecast">Tahmin: Open-Meteo. Seyahat yaklaştıkça daha doğru olur.</string>
     <string name="weather_source_last_year">Seyahatin henüz tahmin edilemeyecek kadar uzakta. Gösterilenler geçen yılın aynı günlerinin hava durumu; sadece fikir verir.</string>
