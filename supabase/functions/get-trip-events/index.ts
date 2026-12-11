@@ -1,73 +1,40 @@
 // Roamly - get-trip-events
 //
-// Seyahatin sehrindeki ve tarihlerindeki konser/etkinlikleri Ticketmaster Discovery API'den getirir.
-// Anahtar yalnizca Supabase Secrets'ta (TICKETMASTER_API_KEY) durur; uygulamaya hic gonderilmez.
-// Gercek zamanli veri: uydurma etkinlik uretilmez; sonuc yoksa bos liste doner.
+// Seyahatin sehrindeki ve tarihlerindeki konser/etkinlikleri Gemini + Google Search (grounding) ile bulur.
+// Ticketmaster kisisel e-postayla anahtar vermedigi icin bu yol secildi; ek anahtar gerekmez
+// (GEMINI_API_KEY zaten Supabase Secrets'ta).
+//
+// Bu veri dogrulanmis degildir: model internet aramasindan ozetler. Bu yuzden
+//  - tarihi seyahat araligi disinda olan kayitlar atilir,
+//  - baglanti yalnizca arama kaynaklarinin alan adiyla eslesirse tutulur (uydurma link yok),
+//  - uygulama ekraninda "dogrulanmadi" uyarisi gosterilir.
 //
 // Istek : { trip_id }
-// Yanit : { trip_id, events: [{ id, name, category, date, time, venue, city, url, image, price_min,
-//           price_max, currency, lat, lon }], total, source }
+// Yanit : { trip_id, events: [{ id, name, category, date, time, venue, city, url, price_min,
+//           price_max, currency }], total, source }
 
 import { withSupabase } from "npm:@supabase/server@1";
 
-const USER_AGENT = "Roamly-App/1.0";
+const GEMINI_MODEL = "gemini-3.1-flash-lite";
+const GEMINI_URL =
+  `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 const MAX_RANGE_DAYS = 30;
-const RADIUS_KM = 40;
-const PAGE_SIZE = 50;
+const MAX_EVENTS = 20;
 
-type LatLon = { lat: number; lon: number };
+type RawEvent = Record<string, unknown>;
 
-type TmEvent = {
-  id?: string;
-  name?: string;
-  url?: string;
-  images?: { url: string; width?: number; ratio?: string }[];
-  dates?: { start?: { localDate?: string; localTime?: string } };
-  priceRanges?: { min?: number; max?: number; currency?: string }[];
-  classifications?: { segment?: { name?: string }; genre?: { name?: string } }[];
-  _embedded?: {
-    venues?: {
-      name?: string;
-      city?: { name?: string };
-      location?: { latitude?: string; longitude?: string };
-    }[];
-  };
-};
+type GroundingChunk = { web?: { uri?: string; title?: string } };
 
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status });
 }
 
-async function fetchJson(url: string, timeoutMs: number): Promise<unknown> {
-  const res = await fetch(url, {
-    headers: { "User-Agent": USER_AGENT },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return await res.json();
-}
-
-async function geocodeCity(city: string, country: string): Promise<LatLon | null> {
-  const url = `https://geocoding-api.open-meteo.com/v1/search?count=5&language=tr&format=json&name=${
-    encodeURIComponent(city)
-  }`;
-  const data = await fetchJson(url, 6_000) as {
-    results?: { latitude: number; longitude: number; country?: string }[];
-  };
-  const results = data.results ?? [];
-  const wanted = country.trim().toLowerCase();
-  const hit = results.find((r) => (r.country ?? "").toLowerCase() === wanted) ?? results[0];
-  return hit && Number.isFinite(hit.latitude) && Number.isFinite(hit.longitude)
-    ? { lat: hit.latitude, lon: hit.longitude }
-    : null;
-}
-
-// Ticketmaster UTC ISO ister: 2026-12-11T00:00:00Z (milisaniyesiz).
-function startOfDay(date: string): string {
-  return `${date}T00:00:00Z`;
-}
-function endOfDay(date: string): string {
-  return `${date}T23:59:59Z`;
+class GeminiError extends Error {
+  status: number;
+  constructor(status: number) {
+    super(`Gemini HTTP ${status}`);
+    this.status = status;
+  }
 }
 
 function limitRange(start: string, end: string): [string, string] {
@@ -78,46 +45,123 @@ function limitRange(start: string, end: string): [string, string] {
   return e > maxEnd ? [start, new Date(maxEnd).toISOString().slice(0, 10)] : [start, end];
 }
 
-function bestImage(images: TmEvent["images"]): string | null {
-  const list = (images ?? []).filter((i) => i.url);
-  if (list.length === 0) return null;
-  // Liste kartina yetecek, cok buyuk olmayan 16:9 gorseli sec.
-  const wide = list.filter((i) => i.ratio === "16_9").sort((a, b) => (a.width ?? 0) - (b.width ?? 0));
-  const pick = wide.find((i) => (i.width ?? 0) >= 400) ?? wide[0] ?? list[0];
-  return pick.url;
+function buildPrompt(city: string, country: string, from: string, to: string): string {
+  return `
+Google aramasını kullanarak ${city}, ${country} şehrinde ${from} ile ${to} tarihleri arasında (bu günler dahil)
+gerçekleşecek konser, festival, spor müsabakası ve sahne gösterilerini bul.
+
+Kurallar:
+- Yalnızca aramada gerçekten bulduğun, tarihi bu aralığa düşen etkinlikleri yaz. Emin olmadığını yazma.
+- Hiçbir bilgiyi uydurma. Bulamadığın alanı null bırak.
+- En fazla ${MAX_EVENTS} etkinlik; tarihe göre sıralı.
+- Yanıt olarak YALNIZCA bir JSON dizisi ver, başka metin ve açıklama yazma.
+- Her öğenin alanları:
+  {"name": string, "category": string (ör. "Rock", "Klasik müzik", "Futbol"), "date": "YYYY-MM-DD",
+   "time": "HH:mm" veya null, "venue": string veya null, "url": etkinliğin veya bilet satış sayfasının adresi veya null}
+- Fiyat yazma.
+`;
 }
 
-function mapEvent(e: TmEvent) {
-  const venue = e._embedded?.venues?.[0];
-  const price = e.priceRanges?.[0];
-  const cls = e.classifications?.[0];
-  const lat = Number(venue?.location?.latitude);
-  const lon = Number(venue?.location?.longitude);
-  return {
-    id: e.id ?? "",
-    name: (e.name ?? "").trim(),
-    category: cls?.genre?.name && cls.genre.name !== "Undefined"
-      ? cls.genre.name
-      : (cls?.segment?.name ?? ""),
-    date: e.dates?.start?.localDate ?? "",
-    time: e.dates?.start?.localTime?.slice(0, 5) ?? null,
-    venue: venue?.name ?? null,
-    city: venue?.city?.name ?? null,
-    url: e.url ?? null,
-    image: bestImage(e.images),
-    price_min: typeof price?.min === "number" ? price.min : null,
-    price_max: typeof price?.max === "number" ? price.max : null,
-    currency: price?.currency ?? null,
-    lat: Number.isFinite(lat) ? lat : null,
-    lon: Number.isFinite(lon) ? lon : null,
-  };
+async function callGemini(apiKey: string, prompt: string): Promise<{ text: string; chunks: GroundingChunk[] }> {
+  const res = await fetch(GEMINI_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      tools: [{ google_search: {} }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 4000 },
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) {
+    console.error("Gemini HTTP status:", res.status);
+    throw new GeminiError(res.status);
+  }
+  const result = await res.json();
+  const candidate = result.candidates?.[0];
+  const text = (candidate?.content?.parts ?? [])
+    .map((p: { text?: string }) => p.text ?? "")
+    .join("\n")
+    .trim();
+  const chunks: GroundingChunk[] = candidate?.groundingMetadata?.groundingChunks ?? [];
+  return { text, chunks };
+}
+
+function parseEvents(text: string): RawEvent[] {
+  const cleaned = text.replace(/```(?:json)?/gi, "").trim();
+  const start = cleaned.indexOf("[");
+  const end = cleaned.lastIndexOf("]");
+  if (start < 0 || end <= start) return [];
+  try {
+    const data = JSON.parse(cleaned.slice(start, end + 1));
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+// Grounding kaynaklarinin basliklari alan adidir (ör. "songkick.com"). Baglanti bunlarla eslesmeli.
+function allowedHosts(chunks: GroundingChunk[]): string[] {
+  return chunks
+    .map((c) => (c.web?.title ?? "").replace(/^www\./, "").toLowerCase().trim())
+    .filter((t) => t.includes("."));
+}
+
+function trustedUrl(raw: unknown, hosts: string[]): string | null {
+  const url = str(raw);
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  const host = hostOf(url);
+  if (!host) return null;
+  return hosts.some((h) => host === h || host.endsWith(`.${h}`)) ? url : null;
+}
+
+function cleanEvents(raw: RawEvent[], chunks: GroundingChunk[], from: string, to: string, city: string) {
+  const hosts = allowedHosts(chunks);
+  const seen = new Set<string>();
+  const events = [];
+  for (const e of raw) {
+    const name = str(e.name);
+    const date = str(e.date);
+    if (!name || !date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    if (date < from || date > to) continue; // Aralik disi: uydurma ya da yanlis.
+    const time = str(e.time);
+    const venue = str(e.venue);
+    const key = `${name.toLowerCase()}|${date}|${(venue ?? "").toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    events.push({
+      id: `${date}-${events.length}`,
+      name,
+      category: str(e.category) ?? "",
+      date,
+      time: time && /^\d{2}:\d{2}$/.test(time) ? time : null,
+      venue,
+      city,
+      url: trustedUrl(e.url, hosts),
+      price_min: null,
+      price_max: null,
+      currency: null,
+    });
+  }
+  events.sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? ""));
+  return events.slice(0, MAX_EVENTS);
 }
 
 export default {
   fetch: withSupabase({ auth: "user" }, async (req, ctx) => {
     if (req.method !== "POST") return json({ error: "Geçersiz istek." }, 405);
 
-    const apiKey = Deno.env.get("TICKETMASTER_API_KEY");
+    const apiKey = Deno.env.get("GEMINI_API_KEY");
     if (!apiKey) return json({ error: "Etkinlik servisi yapılandırılmamış." }, 503);
 
     let body;
@@ -143,48 +187,24 @@ export default {
     if (tripError || !trip) return json({ error: "Seyahat bulunamadı." }, 404);
 
     try {
-      const center = await geocodeCity(trip.destination_city, trip.destination_country);
-      if (!center) return json({ trip_id: trip.id, events: [], total: 0, source: "ticketmaster" });
-
       const [from, to] = limitRange(trip.start_date, trip.end_date);
-      const params = new URLSearchParams({
-        apikey: apiKey,
-        latlong: `${center.lat},${center.lon}`,
-        radius: String(RADIUS_KM),
-        unit: "km",
-        startDateTime: startOfDay(from),
-        endDateTime: endOfDay(to),
-        sort: "date,asc",
-        size: String(PAGE_SIZE),
-        locale: "*",
-      });
-      const res = await fetch(`https://app.ticketmaster.com/discovery/v2/events.json?${params}`, {
-        headers: { "User-Agent": USER_AGENT },
-        signal: AbortSignal.timeout(12_000),
-      });
-      if (res.status === 401 || res.status === 403) {
-        console.error("Ticketmaster rejected the API key:", res.status);
-        return json({ error: "Etkinlik servisi yapılandırılmamış." }, 503);
-      }
-      if (res.status === 429) return json({ error: "Etkinlik servisi kotası doldu." }, 429);
-      if (!res.ok) {
-        console.error("Ticketmaster HTTP status:", res.status);
-        return json({ error: "Etkinlik servisine ulaşılamadı." }, 502);
-      }
-      const data = await res.json() as { _embedded?: { events?: TmEvent[] }; page?: { totalElements?: number } };
-      const seen = new Set<string>();
-      const events = (data._embedded?.events ?? [])
-        .map(mapEvent)
-        // Ayni etkinligin tekrarlarini ve eksik kayitlari ele.
-        .filter((e) => e.name && e.date && !seen.has(`${e.name}|${e.date}|${e.venue}`) && seen.add(`${e.name}|${e.date}|${e.venue}`));
-
-      return json({
-        trip_id: trip.id,
-        events,
-        total: data.page?.totalElements ?? events.length,
-        source: "ticketmaster",
-      });
+      const { text, chunks } = await callGemini(
+        apiKey,
+        buildPrompt(trip.destination_city, trip.destination_country, from, to),
+      );
+      const events = cleanEvents(parseEvents(text), chunks, from, to, trip.destination_city);
+      return json({ trip_id: trip.id, events, total: events.length, source: "gemini-search" });
     } catch (error) {
+      if (error instanceof GeminiError) {
+        return json(
+          {
+            error: error.status === 429
+              ? "Etkinlik servisi kotası doldu."
+              : "Etkinlik servisine ulaşılamadı.",
+          },
+          error.status === 429 ? 429 : 502,
+        );
+      }
       console.error("Events error:", error instanceof Error ? error.message : error);
       return json({ error: "Etkinlikler alınamadı. Tekrar deneyin." }, 502);
     }

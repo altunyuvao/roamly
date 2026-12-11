@@ -204,8 +204,8 @@
     <string name="ai_plan_open_events">Konser ve etkinlikleri gör</string>
     <string name="events_title">Etkinlikler</string>
     <string name="events_empty">Bu tarihlerde ve bu şehirde etkinlik bulunamadı.</string>
-    <string name="events_disclaimer">Etkinlik bilgileri Ticketmaster\'dan alınır. Tarih, saat ve fiyatı bilet sayfasında kontrol et.</string>
-    <string name="events_open_tickets">Bilet sayfasını aç</string>
+    <string name="events_disclaimer">Bu etkinlikler yapay zekâ ile internet aramasından derlenir ve doğrulanmamıştır. Tarih, saat ve bilet bilgisini resmî sayfadan kontrol et.</string>
+    <string name="events_open_tickets">Etkinlik sayfasını aç</string>
     <string name="events_error_unconfigured">Etkinlik servisi henüz hazır değil.</string>
     <string name="events_error_quota">Etkinlik servisinin kullanım sınırına ulaşıldı. Biraz sonra tekrar dene.</string>
     <string name="events_error_service">Etkinlik servisine ulaşılamadı. Biraz sonra tekrar dene.</string>
