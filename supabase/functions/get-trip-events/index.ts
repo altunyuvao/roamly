@@ -63,10 +63,40 @@ Kurallar:
 `;
 }
 
+// Hesapta gercekten var olan "flash" modellerini Google'dan sor (adlari tahmin etmeyelim).
+let discovered: string[] | null = null;
+async function discoverModels(apiKey: string): Promise<string[]> {
+  if (discovered) return discovered;
+  try {
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {
+      headers: { "x-goog-api-key": apiKey },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json() as {
+      models?: { name?: string; supportedGenerationMethods?: string[] }[];
+    };
+    const names = (data.models ?? [])
+      .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
+      .map((m) => (m.name ?? "").replace(/^models\//, ""))
+      .filter((n) => /^gemini-[\d.]+-flash/.test(n) && !/(image|tts|live|audio|embedding|robotics|computer)/.test(n))
+      .sort()
+      .reverse(); // Yeni surumler once.
+    console.log("Discovered Gemini models:", names.join(", "));
+    discovered = names;
+  } catch (error) {
+    console.error("Model discovery failed:", error instanceof Error ? error.message : error);
+    discovered = [];
+  }
+  return discovered;
+}
+
 // Kota (429) veya model bulunamadi/desteklenmiyor (404/400) durumunda siradaki modele gec.
 async function callGemini(apiKey: string, prompt: string): Promise<{ text: string; chunks: GroundingChunk[] }> {
   let lastError: GeminiError | null = null;
-  for (const model of GEMINI_MODELS) {
+  const found = await discoverModels(apiKey);
+  const candidates = [...new Set([GEMINI_MODELS[0], ...found, ...GEMINI_MODELS.slice(1)])].slice(0, 6);
+  for (const model of candidates) {
     try {
       return await callGeminiModel(apiKey, prompt, model);
     } catch (error) {
