@@ -44,7 +44,7 @@ class AiTripPlanViewModel @Inject constructor(
     init {
         val cached = aiPlanRepository.getCachedPlan(tripId)
         if (cached != null) {
-            _uiState.update { it.copy(plan = parsePlan(cached.text)) }
+            _uiState.update { it.copy(plan = parseAiPlan(cached)) }
             loadTrip()
         } else {
             // Look for a plan saved earlier before spending an AI request on a new one.
@@ -53,7 +53,7 @@ class AiTripPlanViewModel @Inject constructor(
                 val saved = aiPlanRepository.loadSavedPlan(tripId)
                 if (saved != null) {
                     loadTripNow()
-                    _uiState.update { it.copy(isGenerating = false, plan = parsePlan(saved.text)) }
+                    _uiState.update { it.copy(isGenerating = false, plan = parseAiPlan(saved)) }
                 } else {
                     _uiState.update { it.copy(isGenerating = false) }
                     generate()
@@ -71,7 +71,7 @@ class AiTripPlanViewModel @Inject constructor(
             if (_uiState.value.trip == null) loadTripNow()
             aiPlanRepository.generatePlan(tripId).fold(
                 onSuccess = { plan ->
-                    _uiState.update { it.copy(isGenerating = false, plan = parsePlan(plan.text)) }
+                    _uiState.update { it.copy(isGenerating = false, plan = parseAiPlan(plan)) }
                 },
                 onFailure = { error ->
                     // An earlier plan stays visible if only the regeneration failed.

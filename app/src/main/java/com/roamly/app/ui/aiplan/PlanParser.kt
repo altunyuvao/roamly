@@ -1,5 +1,9 @@
 package com.roamly.app.ui.aiplan
 
+import com.roamly.app.model.AiTripPlan
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
 enum class DayPart { Morning, Afternoon, Evening }
 
 data class PlanSlot(val part: DayPart, val lines: List<String>)
@@ -13,8 +17,69 @@ data class PlanDay(
     val notes: List<String>,
 )
 
-/** [days] is empty when the text has no recognisable day structure; [overview] then holds everything. */
-data class ParsedPlan(val overview: List<String>, val days: List<PlanDay>)
+/**
+ * [days] is empty when the text has no recognisable day structure; [overview] then holds everything.
+ * [warnings] are the validator's notes (e.g. suggestions that could not be verified on the map).
+ */
+data class ParsedPlan(
+    val overview: List<String>,
+    val days: List<PlanDay>,
+    val warnings: List<String> = emptyList(),
+)
+
+/** Uses the structured JSON plan when there is one, otherwise falls back to splitting the text. */
+fun parseAiPlan(plan: AiTripPlan): ParsedPlan = plan.json?.let { parsePlanJson(it) } ?: parsePlan(plan.text)
+
+private val PlanJsonParser = Json { ignoreUnknownKeys = true }
+
+@Serializable
+private data class PlanJsonDto(
+    val overview: List<String> = emptyList(),
+    val days: List<PlanJsonDayDto> = emptyList(),
+    val warnings: List<String> = emptyList(),
+)
+
+@Serializable
+private data class PlanJsonDayDto(
+    val day: Int? = null,
+    val title: String? = null,
+    val morning: List<String> = emptyList(),
+    val afternoon: List<String> = emptyList(),
+    val evening: List<String> = emptyList(),
+    val notes: List<String> = emptyList(),
+)
+
+/** Null when the JSON is malformed or has no days, so the caller can fall back to the text. */
+fun parsePlanJson(json: String): ParsedPlan? = try {
+    val dto = PlanJsonParser.decodeFromString<PlanJsonDto>(json)
+    if (dto.days.isEmpty()) {
+        null
+    } else {
+        ParsedPlan(
+            overview = dto.overview.bullets(),
+            days = dto.days.mapIndexed { index, d ->
+                PlanDay(
+                    number = d.day ?: (index + 1),
+                    title = d.title?.trim()?.ifEmpty { null },
+                    slots = listOf(
+                        DayPart.Morning to d.morning,
+                        DayPart.Afternoon to d.afternoon,
+                        DayPart.Evening to d.evening,
+                    ).mapNotNull { (part, items) ->
+                        items.bullets().takeIf { it.isNotEmpty() }?.let { PlanSlot(part, it) }
+                    },
+                    notes = d.notes.bullets(),
+                )
+            },
+            warnings = dto.warnings.map { it.trim() }.filter { it.isNotEmpty() },
+        )
+    }
+} catch (e: IllegalArgumentException) {
+    // SerializationException is an IllegalArgumentException.
+    null
+}
+
+private fun List<String>.bullets(): List<String> = map { it.trim() }.filter { it.isNotEmpty() }.map { "• $it" }
 
 private val DayHeading = Regex("""^(?:(\d+)\s*\.\s*gün|gün\s*(\d+))\s*[:\-–—.]?\s*(.*)$""", RegexOption.IGNORE_CASE)
 private val PartHeading = Regex(

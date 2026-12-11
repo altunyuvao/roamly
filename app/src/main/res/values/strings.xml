@@ -199,6 +199,7 @@
     <string name="ai_plan_regenerate">Planı yeniden oluştur</string>
     <string name="ai_plan_warning_title">Önemli uyarı</string>
     <string name="ai_plan_warning">Yapay zekâ önerileri hatalı veya güncel olmayabilir. Çalışma saatlerini, fiyatları ve müsaitlik durumunu gitmeden önce mutlaka kontrol et. Etkinlik veya konser bilgileri doğrulanmış veri değildir.</string>
+    <string name="ai_plan_validation_title">Kontrol notları</string>
     <string name="ai_plan_overview">Genel bakış</string>
     <string name="ai_plan_day">%1$d. Gün</string>
     <string name="ai_plan_morning">Sabah</string>

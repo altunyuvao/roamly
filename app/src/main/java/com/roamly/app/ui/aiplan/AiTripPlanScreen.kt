@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -171,6 +172,7 @@ private fun PlanBody(trip: Trip?, plan: ParsedPlan, isGenerating: Boolean, onReg
     ) {
         if (trip != null) TripHeader(trip)
         WarningCard()
+        if (plan.warnings.isNotEmpty()) ValidationNotes(plan.warnings)
 
         if (plan.overview.isNotEmpty()) {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
@@ -241,6 +243,20 @@ private fun WarningCard() {
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ValidationNotes(warnings: List<String>) {
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(R.string.ai_plan_validation_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            warnings.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }

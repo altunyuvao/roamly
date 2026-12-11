@@ -13,6 +13,8 @@ import io.ktor.http.isSuccess
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
@@ -45,7 +47,7 @@ class AiPlanRepositoryImpl @Inject constructor(
             postgrest.from(PLANS_TABLE)
                 .select { filter { eq("trip_id", tripId) } }
                 .decodeSingleOrNull<PlanRowDto>()
-                ?.let { AiTripPlan(tripId = tripId, text = it.planText) }
+                ?.let { AiTripPlan(tripId = tripId, text = it.planText, json = it.planJson.asJsonString()) }
                 ?.also { cache[tripId] = it }
         } catch (e: CancellationException) {
             throw e
@@ -61,6 +63,7 @@ class AiPlanRepositoryImpl @Inject constructor(
                 PlanRowDto(
                     tripId = plan.tripId,
                     planText = plan.text,
+                    planJson = plan.json?.let { runCatching { ResponseJson.parseToJsonElement(it) }.getOrNull() },
                     updatedAt = Instant.now().toString(),
                 ),
             )
@@ -77,10 +80,10 @@ class AiPlanRepositoryImpl @Inject constructor(
             body = GeneratePlanRequest(tripId = tripId),
         )
         if (!response.status.isSuccess()) throw AiPlanException(response.status.value.toPlanError())
-        val plan = ResponseJson.decodeFromString<GeneratePlanResponse>(response.bodyAsText())
-            .plan?.trim().orEmpty()
+        val body = ResponseJson.decodeFromString<GeneratePlanResponse>(response.bodyAsText())
+        val plan = body.plan?.trim().orEmpty()
         if (plan.isEmpty()) throw AiPlanException(AiPlanError.EmptyResponse)
-        val result = AiTripPlan(tripId = tripId, text = plan)
+        val result = AiTripPlan(tripId = tripId, text = plan, json = body.planJson.asJsonString())
         cache[tripId] = result
         // A failed save must not hide a plan that was generated; it stays in memory for this session.
         savePlan(result)
@@ -113,8 +116,11 @@ private fun Int.toPlanError(): AiPlanError = when (this) {
 private data class PlanRowDto(
     @SerialName("trip_id") val tripId: String,
     @SerialName("plan_text") val planText: String,
+    @SerialName("plan_json") val planJson: JsonElement? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
 )
+
+private fun JsonElement?.asJsonString(): String? = if (this == null || this is JsonNull) null else toString()
 
 /** The only thing sent to the function: the selected trip's id. */
 @Serializable
@@ -124,4 +130,5 @@ private data class GeneratePlanRequest(@SerialName("trip_id") val tripId: String
 private data class GeneratePlanResponse(
     @SerialName("trip_id") val tripId: String? = null,
     val plan: String? = null,
+    @SerialName("plan_json") val planJson: JsonElement? = null,
 )

@@ -1,0 +1,531 @@
+// Roamly - generate-trip-plan (Multi-Agent)
+//
+// Akis:  Orchestrator -> [Places Agent + Budget Agent] -> Planner Agent -> Validator Agent
+//        (Validator sorun bulursa Planner'a bir kez geri bildirim gonderir)
+//
+// - Places Agent : Nominatim ile sehri bulur, Overpass (OpenStreetMap) ile gercek mekanlari ceker.
+// - Budget Agent : Kural tabanli; fiyat uydurmaz, butce seviyesine gore yonlendirme uretir.
+// - Planner Agent: Gemini'den JSON sema ile gun gun plan ister.
+// - Validator    : Gun sayisi, bos bolumler ve uydurma fiyat gibi sorunlari kontrol eder.
+//
+// Planin veritabanina kaydi uygulama (Kotlin) tarafinda yapilir; bu fonksiyon yalnizca uretir.
+// Yanit: { trip_id, plan (duz metin), plan_json (yapilandirilmis) | null, warnings, agents }
+
+import { withSupabase } from "npm:@supabase/server@1";
+
+const GEMINI_MODEL = "gemini-3.1-flash-lite";
+const GEMINI_URL =
+  `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+const USER_AGENT = "Roamly-App/1.0";
+const MAX_DAYS = 7;
+// Supabase istek suresi siniri icinde kalmak icin toplam butce (ms).
+const RETRY_ONLY_BEFORE_MS = 70_000;
+
+// ---------------------------------------------------------------- Tipler
+
+type Trip = {
+  id: string;
+  destination_city: string;
+  destination_country: string;
+  start_date: string;
+  end_date: string;
+  budget_preference: string;
+  notes: string | null;
+};
+
+type Place = { name: string; category: string };
+
+type PlacesResult = { places: Place[]; source: "openstreetmap" | "none" };
+
+type BudgetLevel = "low" | "medium" | "high";
+type BudgetResult = { level: BudgetLevel; guidance: string[] };
+
+type PlanDay = {
+  day: number;
+  title: string;
+  morning: string[];
+  afternoon: string[];
+  evening: string[];
+  notes: string[];
+};
+
+type PlanJson = { overview: string[]; days: PlanDay[] };
+
+type Validation = { issues: string[]; warnings: string[] };
+
+class GeminiError extends Error {
+  constructor(public status: number) {
+    super(`Gemini ${status}`);
+  }
+}
+
+// ---------------------------------------------------------------- Yardimcilar
+
+function json(body: unknown, status = 200): Response {
+  return Response.json(body, { status });
+}
+
+function daysBetween(start: string, end: string): number {
+  const s = Date.parse(`${start}T00:00:00Z`);
+  const e = Date.parse(`${end}T00:00:00Z`);
+  if (Number.isNaN(s) || Number.isNaN(e) || e < s) return 1;
+  return Math.floor((e - s) / 86_400_000) + 1;
+}
+
+async function fetchJson(url: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
+  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.json();
+}
+
+// ---------------------------------------------------------------- Places Agent
+
+async function geocode(city: string, country: string): Promise<{ lat: number; lon: number } | null> {
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${
+    encodeURIComponent(`${city}, ${country}`)
+  }`;
+  const data = await fetchJson(url, { headers: { "User-Agent": USER_AGENT } }, 6_000) as
+    | { lat: string; lon: string }[]
+    | null;
+  const first = data?.[0];
+  if (!first) return null;
+  const lat = Number(first.lat);
+  const lon = Number(first.lon);
+  return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+}
+
+const OVERPASS_ENDPOINTS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+];
+
+type OsmElement = { tags?: Record<string, string> };
+
+async function overpass(lat: number, lon: number): Promise<OsmElement[]> {
+  const query = `[out:json][timeout:10];
+(
+  nwr[tourism~"^(attraction|museum|gallery|viewpoint)$"][name](around:7000,${lat},${lon});
+  nwr[leisure=park][name](around:6000,${lat},${lon});
+  nwr[amenity~"^(restaurant|cafe)$"][name](around:3000,${lat},${lon});
+);
+out tags center 200;`;
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    try {
+      const data = await fetchJson(endpoint, {
+        method: "POST",
+        headers: { "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
+        body: `data=${encodeURIComponent(query)}`,
+      }, 11_000) as { elements?: OsmElement[] };
+      if (Array.isArray(data.elements)) return data.elements;
+    } catch {
+      // Sonraki sunucuyu dene.
+    }
+  }
+  return [];
+}
+
+function categoryOf(tags: Record<string, string>): string | null {
+  if (tags.tourism === "museum" || tags.tourism === "gallery") return "müze";
+  if (tags.tourism === "attraction" || tags.tourism === "viewpoint") return "gezilecek yer";
+  if (tags.leisure === "park") return "park";
+  if (tags.amenity === "restaurant" || tags.amenity === "cafe") return "yemek";
+  return null;
+}
+
+async function placesAgent(city: string, country: string): Promise<PlacesResult> {
+  const none: PlacesResult = { places: [], source: "none" };
+  try {
+    const point = await geocode(city, country);
+    if (!point) return none;
+    const elements = await overpass(point.lat, point.lon);
+
+    const limits: Record<string, number> = { "gezilecek yer": 14, "müze": 8, "park": 5, "yemek": 8 };
+    const buckets: Record<string, { name: string; score: number }[]> = {};
+    const seen = new Set<string>();
+    for (const el of elements) {
+      const tags = el.tags ?? {};
+      const name = tags["name:tr"] ?? tags.name;
+      const category = categoryOf(tags);
+      if (!name || !category || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      // Wikipedia/Wikidata baglantisi olan mekanlar genellikle daha taninmis olur.
+      const score = (tags.wikidata ? 2 : 0) + (tags.wikipedia ? 2 : 0) + (tags.website ? 1 : 0);
+      (buckets[category] ??= []).push({ name, score });
+    }
+    const places: Place[] = [];
+    for (const [category, list] of Object.entries(buckets)) {
+      list.sort((a, b) => b.score - a.score);
+      for (const item of list.slice(0, limits[category] ?? 5)) places.push({ name: item.name, category });
+    }
+    return places.length > 0 ? { places, source: "openstreetmap" } : none;
+  } catch (error) {
+    console.error("Places agent error:", error instanceof Error ? error.message : error);
+    return none;
+  }
+}
+
+// ---------------------------------------------------------------- Budget Agent
+
+function budgetAgent(preference: string): BudgetResult {
+  const value = (preference ?? "").toLowerCase();
+  const level: BudgetLevel = value === "low" ? "low" : value === "high" ? "high" : "medium";
+  const guidance: Record<BudgetLevel, string[]> = {
+    low: [
+      "Ücretsiz veya düşük maliyetli aktivitelere (parklar, yürüyüş rotaları, açık hava, ücretsiz müzeler) öncelik ver.",
+      "Günde en fazla bir ücretli ana aktivite öner.",
+      "Yemek için yerel ve uygun fiyatlı seçenekleri öner.",
+    ],
+    medium: [
+      "Ücretli ve ücretsiz aktiviteleri dengele; günde en fazla iki ücretli aktivite öner.",
+      "Yemek için yerel ve orta fiyatlı seçenekleri tercih et.",
+    ],
+    high: [
+      "Özel deneyimlere, rehberli turlara ve kaliteli restoranlara yer verebilirsin.",
+      "Yine de her günü yoğun tutma; dinlenme payı bırak.",
+    ],
+  };
+  return { level, guidance: guidance[level] };
+}
+
+// ---------------------------------------------------------------- Planner Agent
+
+const PLAN_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    overview: { type: "ARRAY", items: { type: "STRING" } },
+    days: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          day: { type: "INTEGER" },
+          title: { type: "STRING" },
+          morning: { type: "ARRAY", items: { type: "STRING" } },
+          afternoon: { type: "ARRAY", items: { type: "STRING" } },
+          evening: { type: "ARRAY", items: { type: "STRING" } },
+          notes: { type: "ARRAY", items: { type: "STRING" } },
+        },
+        required: ["day", "title", "morning", "afternoon", "evening"],
+      },
+    },
+  },
+  required: ["overview", "days"],
+};
+
+async function callGemini(
+  apiKey: string,
+  prompt: string,
+  generationConfig: Record<string, unknown>,
+): Promise<string> {
+  const res = await fetch(GEMINI_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig }),
+    signal: AbortSignal.timeout(40_000),
+  });
+  if (!res.ok) {
+    console.error("Gemini HTTP status:", res.status);
+    throw new GeminiError(res.status);
+  }
+  const result = await res.json();
+  const text = result.candidates?.[0]?.content?.parts
+    ?.map((part: { text?: string }) => part.text ?? "")
+    .join("\n")
+    .trim();
+  if (!text) throw new GeminiError(502);
+  return text;
+}
+
+function buildPrompt(
+  trip: Trip,
+  interests: string[],
+  places: PlacesResult,
+  budget: BudgetResult,
+  dayCount: number,
+  truncated: boolean,
+  feedback: string[],
+): string {
+  const placeLines = places.places.length > 0
+    ? places.places.map((p) => `- ${p.name} (${p.category})`).join("\n")
+    : "(Mekan listesi alınamadı.)";
+  return `
+Sen Roamly uygulamasının Türkçe seyahat planlama ajanısın. Yalnızca verilen şemaya uygun JSON üret.
+
+Seyahat bilgileri:
+Şehir: ${trip.destination_city}
+Ülke: ${trip.destination_country}
+Başlangıç: ${trip.start_date}
+Bitiş: ${trip.end_date}
+Plan edilecek gün sayısı: ${dayCount}${truncated ? " (seyahat daha uzun; yalnızca ilk günler planlanıyor)" : ""}
+Bütçe tercihi: ${budget.level}
+İlgi alanları: ${interests.length > 0 ? interests.join(", ") : "belirtilmemiş"}
+Ek notlar: ${trip.notes ?? "Yok"}
+
+Bütçe yönlendirmesi:
+${budget.guidance.map((g) => `- ${g}`).join("\n")}
+
+Gerçek (OpenStreetMap) mekan listesi:
+${placeLines}
+
+Kurallar:
+- Tamamen Türkçe yaz.
+- Tam olarak ${dayCount} gün üret; "day" alanı 1'den başlayıp artsın.
+- Her gün için morning, afternoon ve evening listelerinin her birine en az bir madde yaz. Maddeler kısa ve uygulanabilir olsun.
+- Mekan adı verirken öncelikle yukarıdaki listeyi kullan. Listede olmayan bir yer eklemen gerekirse maddenin sonuna " (doğrulanmadı)" ekle.
+- Fiyat, açılış saati veya bilet ücreti yazma; rakamla para birimi kullanma.
+- Konser ve festivalleri doğrulanmış etkinlik gibi gösterme; gerçek zamanlı veriye erişimin yok.
+- Günleri coğrafi olarak mantıklı grupla (aynı gün birbirine yakın yerler).
+- overview alanına 2-3 kısa genel not yaz.
+${feedback.length > 0 ? `\nÖnceki denemede şu sorunlar bulundu, düzelt:\n${feedback.map((f) => `- ${f}`).join("\n")}\n` : ""}`;
+}
+
+function stripFences(text: string): string {
+  return text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter(Boolean)
+    : [];
+}
+
+function parsePlanJson(text: string): PlanJson | null {
+  try {
+    const raw = JSON.parse(stripFences(text));
+    if (!raw || !Array.isArray(raw.days)) return null;
+    const days: PlanDay[] = raw.days.map((d: Record<string, unknown>, index: number) => ({
+      day: index + 1, // Numaralandirmayi biz duzeltiriz.
+      title: typeof d.title === "string" ? d.title.trim() : "",
+      morning: asStringArray(d.morning),
+      afternoon: asStringArray(d.afternoon),
+      evening: asStringArray(d.evening),
+      notes: asStringArray(d.notes),
+    }));
+    return { overview: asStringArray(raw.overview), days };
+  } catch {
+    return null;
+  }
+}
+
+// Kota (429) disindaki hatalarda null doner; Orchestrator duz metin yoluna duser.
+async function plannerAgent(
+  apiKey: string,
+  prompt: string,
+): Promise<PlanJson | null> {
+  try {
+    const text = await callGemini(apiKey, prompt, {
+      temperature: 0.5,
+      maxOutputTokens: 6000,
+      responseMimeType: "application/json",
+      responseSchema: PLAN_SCHEMA,
+    });
+    return parsePlanJson(text);
+  } catch (error) {
+    if (error instanceof GeminiError && error.status === 429) throw error;
+    console.error("Planner agent error:", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+// Yedek: JSON uretilemezse eski davranis (duz metin).
+async function plainTextPlan(apiKey: string, trip: Trip, interests: string[]): Promise<string> {
+  const prompt = `
+Sen Roamly uygulamasının Türkçe seyahat asistanısın.
+
+Şu bilgilere göre kişiselleştirilmiş bir gezi planı hazırla:
+
+Şehir: ${trip.destination_city}
+Ülke: ${trip.destination_country}
+Başlangıç: ${trip.start_date}
+Bitiş: ${trip.end_date}
+Bütçe: ${trip.budget_preference}
+İlgi alanları: ${interests.join(", ")}
+Ek notlar: ${trip.notes ?? "Yok"}
+
+Kurallar:
+- Tamamen Türkçe cevap ver.
+- Her günü "Gün N" başlığıyla yaz; gün içinde Sabah, Öğle ve Akşam başlıkları kullan.
+- İlgi alanlarını ve bütçeyi dikkate al.
+- Gerçek zamanlı veri erişimin olmadığını dikkate al.
+- Kesin olmayan fiyat, açılış saati veya etkinlik tarihi uydurma.
+- Konser ve festivalleri doğrulanmış etkinlik gibi gösterme.
+`;
+  return await callGemini(apiKey, prompt, { temperature: 0.5, maxOutputTokens: 4000 });
+}
+
+// ---------------------------------------------------------------- Validator Agent
+
+const PRICE_PATTERN = /(\d\s?(€|\$|₺|£)|(€|\$|₺|£)\s?\d|\d+\s?(eur|euro|usd|dolar|tl|lira)\b)/i;
+
+function validatorAgent(plan: PlanJson, expectedDays: number): Validation {
+  const issues: string[] = [];
+  const warnings: string[] = [];
+
+  if (plan.days.length !== expectedDays) {
+    issues.push(`${expectedDays} gün istendi ama ${plan.days.length} gün üretildi.`);
+  }
+  let unverified = 0;
+  let priced = false;
+  for (const day of plan.days) {
+    const parts: [string, string[]][] = [
+      ["sabah", day.morning],
+      ["öğleden sonra", day.afternoon],
+      ["akşam", day.evening],
+    ];
+    for (const [label, items] of parts) {
+      if (items.length === 0) issues.push(`${day.day}. gün ${label} bölümü boş.`);
+      for (const item of items) {
+        if (item.includes("(doğrulanmadı)")) unverified++;
+        if (PRICE_PATTERN.test(item)) priced = true;
+      }
+    }
+  }
+  if (priced) issues.push("Planda kesin fiyat var; fiyat yazma.");
+  if (unverified > 0) {
+    warnings.push(
+      `${unverified} öneri harita verisinde doğrulanamadı; gitmeden önce kontrol et.`,
+    );
+  }
+  return { issues, warnings };
+}
+
+// ---------------------------------------------------------------- Metin ciktisi
+
+function renderText(plan: PlanJson): string {
+  const lines: string[] = [];
+  if (plan.overview.length > 0) {
+    lines.push("Genel Bakış");
+    for (const o of plan.overview) lines.push(`• ${o}`);
+  }
+  for (const day of plan.days) {
+    lines.push("", day.title ? `Gün ${day.day} — ${day.title}` : `Gün ${day.day}`);
+    for (const n of day.notes) lines.push(`• ${n}`);
+    const parts: [string, string[]][] = [
+      ["Sabah", day.morning],
+      ["Öğleden sonra", day.afternoon],
+      ["Akşam", day.evening],
+    ];
+    for (const [label, items] of parts) {
+      if (items.length === 0) continue;
+      lines.push(label);
+      for (const item of items) lines.push(`• ${item}`);
+    }
+  }
+  return lines.join("\n").trim();
+}
+
+// ---------------------------------------------------------------- Orchestrator
+
+export default {
+  fetch: withSupabase({ auth: "user" }, async (req, ctx) => {
+    const startedAt = Date.now();
+
+    if (req.method !== "POST") return json({ error: "Geçersiz istek." }, 405);
+
+    const apiKey = Deno.env.get("GEMINI_API_KEY");
+    if (!apiKey) return json({ error: "Yapay zekâ servisi yapılandırılmamış." }, 503);
+
+    let body;
+    try {
+      body = await req.json();
+    } catch {
+      return json({ error: "Geçersiz veri." }, 400);
+    }
+
+    const tripId = body?.trip_id;
+    if (
+      typeof tripId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tripId)
+    ) {
+      return json({ error: "Geçersiz seyahat kimliği." }, 400);
+    }
+
+    // Kullanıcı yalnızca kendi seyahatine erişebilir (RLS).
+    const { data: trip, error: tripError } = await ctx.supabase
+      .from("trips")
+      .select("id, destination_city, destination_country, start_date, end_date, budget_preference, notes")
+      .eq("id", tripId)
+      .single();
+    if (tripError || !trip) return json({ error: "Seyahat bulunamadı." }, 404);
+
+    const { data: interestRows, error: interestError } = await ctx.supabase
+      .from("user_interests")
+      .select("interest_key");
+    if (interestError) console.error("Interests error:", interestError.message);
+    const interests: string[] = (interestRows ?? []).map((r: { interest_key: string }) => r.interest_key);
+
+    const totalDays = daysBetween(trip.start_date, trip.end_date);
+    const dayCount = Math.min(totalDays, MAX_DAYS);
+    const truncated = totalDays > MAX_DAYS;
+
+    try {
+      // Places ve Budget ajanlari birbirinden bagimsiz; birlikte calisir.
+      const [places, budget] = await Promise.all([
+        placesAgent(trip.destination_city, trip.destination_country),
+        Promise.resolve(budgetAgent(trip.budget_preference)),
+      ]);
+
+      let plan = await plannerAgent(
+        apiKey,
+        buildPrompt(trip, interests, places, budget, dayCount, truncated, []),
+      );
+
+      let validation: Validation | null = null;
+      if (plan) {
+        validation = validatorAgent(plan, dayCount);
+        // Validator sorun bulduysa Planner'a bir kez geri bildirim gonder.
+        if (validation.issues.length > 0 && Date.now() - startedAt < RETRY_ONLY_BEFORE_MS) {
+          const retry = await plannerAgent(
+            apiKey,
+            buildPrompt(trip, interests, places, budget, dayCount, truncated, validation.issues),
+          );
+          if (retry) {
+            const retryValidation = validatorAgent(retry, dayCount);
+            if (retryValidation.issues.length <= validation.issues.length) {
+              plan = retry;
+              validation = retryValidation;
+            }
+          }
+        }
+      }
+
+      const agents = {
+        places: { source: places.source, count: places.places.length },
+        budget: { level: budget.level },
+        validator: { issues: validation?.issues ?? [] },
+      };
+
+      if (plan && plan.days.length > 0) {
+        const warnings = [...(validation?.warnings ?? [])];
+        if (places.source === "none") {
+          warnings.push("Mekan verisi alınamadı; öneriler yapay zekânın genel bilgisine dayanıyor.");
+        }
+        if (truncated) warnings.push(`Seyahat ${totalDays} gün; yalnızca ilk ${MAX_DAYS} gün planlandı.`);
+        return json({
+          trip_id: trip.id,
+          plan: renderText(plan),
+          plan_json: { ...plan, warnings },
+          warnings,
+          agents,
+        });
+      }
+
+      // JSON uretilemedi: eski duz metin yoluna dus.
+      const text = await plainTextPlan(apiKey, trip, interests);
+      return json({ trip_id: trip.id, plan: text, plan_json: null, warnings: [], agents });
+    } catch (error) {
+      if (error instanceof GeminiError) {
+        return json(
+          {
+            error: error.status === 429
+              ? "Yapay zekâ kullanım kotasına ulaşıldı."
+              : "Yapay zekâ servisine ulaşılamadı.",
+          },
+          error.status === 429 ? 429 : 502,
+        );
+      }
+      console.error("Unexpected error:", error instanceof Error ? error.message : error);
+      return json({ error: "İstek tamamlanamadı. Tekrar deneyin." }, 502);
+    }
+  }),
+};

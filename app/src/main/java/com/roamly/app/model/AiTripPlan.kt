@@ -4,6 +4,8 @@ package com.roamly.app.model
 data class AiTripPlan(
     val tripId: String,
     val text: String,
+    /** The structured plan (days and parts) as a JSON string; null for plain-text plans. */
+    val json: String? = null,
 )
 
 /** Backend-agnostic AI plan failures the UI knows how to explain. */
