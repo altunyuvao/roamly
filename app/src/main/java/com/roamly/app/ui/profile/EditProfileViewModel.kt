@@ -38,6 +38,8 @@ data class EditProfileUiState(
     val bio: String = "",
     val travelStyle: TravelStyle? = null,
     val budgetPreference: BudgetPreference? = null,
+    val avatarUrl: String? = null,
+    val isUploadingAvatar: Boolean = false,
     @param:StringRes val fullNameError: Int? = null,
     @param:StringRes val usernameError: Int? = null,
     @param:StringRes val cityError: Int? = null,
@@ -83,6 +85,20 @@ class EditProfileViewModel @Inject constructor(
 
     fun onBudgetPreferenceChange(value: BudgetPreference?) =
         _uiState.update { it.copy(budgetPreference = value, errorMessage = null) }
+
+    fun onAvatarPicked(jpeg: ByteArray?) {
+        if (jpeg == null) {
+            _uiState.update { it.copy(errorMessage = R.string.edit_profile_photo_failed) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isUploadingAvatar = true, errorMessage = null) }
+            profileRepository.uploadAvatar(jpeg).fold(
+                onSuccess = { url -> _uiState.update { it.copy(isUploadingAvatar = false, avatarUrl = url) } },
+                onFailure = { _uiState.update { it.copy(isUploadingAvatar = false, errorMessage = R.string.edit_profile_photo_failed) } },
+            )
+        }
+    }
 
     fun save() {
         val state = _uiState.value
@@ -166,5 +182,6 @@ private fun EditProfileUiState.withProfile(profile: Profile?): EditProfileUiStat
             bio = profile.bio.orEmpty(),
             travelStyle = profile.travelStyle,
             budgetPreference = profile.budgetPreference,
+            avatarUrl = profile.avatarUrl,
         )
     }

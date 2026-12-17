@@ -26,6 +26,7 @@ private val SESSION_ERROR_CODES = setOf("PGRST301", "PGRST302", "PGRST303")
 class ProfileRepositoryImpl @Inject constructor(
     private val auth: Auth,
     private val postgrest: Postgrest,
+    private val storage: io.github.jan.supabase.storage.Storage,
 ) : ProfileRepository {
 
     override suspend fun getMyProfile(): Result<Profile?> = runProfileCatching {
@@ -34,6 +35,17 @@ class ProfileRepositoryImpl @Inject constructor(
             .select { filter { eq("id", userId) } }
             .decodeSingleOrNull<ProfileDto>()
             ?.toProfile()
+    }
+
+    override suspend fun uploadAvatar(jpeg: ByteArray): Result<String> = runProfileCatching {
+        val userId = currentUserId()
+        val bucket = storage.from("avatars")
+        val path = "$userId/avatar.jpg"
+        bucket.upload(path, jpeg) { upsert = true }
+        // The file name never changes, so a version number makes the app fetch the new picture.
+        val url = bucket.publicUrl(path) + "?v=" + System.currentTimeMillis()
+        postgrest.from(PROFILES_TABLE).update({ set("avatar_url", url) }) { filter { eq("id", userId) } }
+        url
     }
 
     override suspend fun saveMyProfile(update: ProfileUpdate): Result<Profile> = runProfileCatching {

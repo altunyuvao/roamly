@@ -86,7 +86,10 @@
     <string name="profile_saved">Profil kaydedildi</string>
     <string name="edit_profile_title">Profili düzenle</string>
     <string name="edit_profile_create_title">Profil oluştur</string>
-    <string name="edit_profile_photo_coming_soon">Profil fotoğrafı yükleme çok yakında.</string>
+    <string name="edit_profile_photo_change">Fotoğrafı değiştir</string>
+    <string name="edit_profile_photo_uploading">Yükleniyor…</string>
+    <string name="edit_profile_photo_save_first">Fotoğraf eklemek için önce profilini kaydet.</string>
+    <string name="edit_profile_photo_failed">Fotoğraf yüklenemedi. Tekrar dene.</string>
     <string name="field_full_name">Ad soyad</string>
     <string name="field_username">Kullanıcı adı</string>
     <string name="field_username_hint">3–30 karakter: küçük harf, rakam, nokta ve alt çizgi.</string>

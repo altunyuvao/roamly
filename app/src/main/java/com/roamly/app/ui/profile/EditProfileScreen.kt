@@ -69,6 +69,7 @@ fun EditProfileScreen(
         onTravelStyleChange = viewModel::onTravelStyleChange,
         onBudgetPreferenceChange = viewModel::onBudgetPreferenceChange,
         onSave = viewModel::save,
+        onAvatarPicked = viewModel::onAvatarPicked,
     )
 }
 
@@ -85,6 +86,7 @@ private fun EditProfileContent(
     onTravelStyleChange: (TravelStyle?) -> Unit,
     onBudgetPreferenceChange: (BudgetPreference?) -> Unit,
     onSave: () -> Unit,
+    onAvatarPicked: (ByteArray?) -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -137,6 +139,7 @@ private fun EditProfileContent(
                     onTravelStyleChange = onTravelStyleChange,
                     onBudgetPreferenceChange = onBudgetPreferenceChange,
                     onSave = onSave,
+                    onAvatarPicked = onAvatarPicked,
                 )
             }
         }
@@ -153,7 +156,12 @@ private fun EditProfileForm(
     onTravelStyleChange: (TravelStyle?) -> Unit,
     onBudgetPreferenceChange: (BudgetPreference?) -> Unit,
     onSave: () -> Unit,
+    onAvatarPicked: (ByteArray?) -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) onAvatarPicked(readAvatarJpeg(context, uri)) }
     val enabled = !uiState.isSaving && !uiState.saved
     Column(
         modifier = Modifier
@@ -167,13 +175,28 @@ private fun EditProfileForm(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            ProfileAvatar(fullName = uiState.fullName, size = 88.dp)
-            Text(
-                stringResource(R.string.edit_profile_photo_coming_soon),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
-            )
+            ProfileAvatar(fullName = uiState.fullName, size = 88.dp, avatarUrl = uiState.avatarUrl)
+            if (uiState.isNewProfile) {
+                Text(
+                    stringResource(R.string.edit_profile_photo_save_first),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            } else {
+                androidx.compose.material3.TextButton(
+                    enabled = enabled && !uiState.isUploadingAvatar,
+                    onClick = {
+                        picker.launch(
+                            androidx.activity.result.PickVisualMediaRequest(
+                                androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                            ),
+                        )
+                    },
+                ) {
+                    Text(stringResource(if (uiState.isUploadingAvatar) R.string.edit_profile_photo_uploading else R.string.edit_profile_photo_change))
+                }
+            }
         }
         ProfileTextField(
             value = uiState.fullName,
@@ -293,4 +316,23 @@ private fun EditProfileScreenPreview() {
             onSave = {},
         )
     }
+}
+
+/** Reads the picked picture, scales it down (longest side 512 px) and returns it as JPEG; null if unreadable. */
+private fun readAvatarJpeg(context: android.content.Context, uri: android.net.Uri): ByteArray? = try {
+    val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+    val bitmap = android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+        val longest = maxOf(info.size.width, info.size.height)
+        if (longest > 512) {
+            val scale = 512f / longest
+            decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+        }
+    }
+    java.io.ByteArrayOutputStream().use { out ->
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+        out.toByteArray()
+    }
+} catch (e: Exception) {
+    null
 }

@@ -34,9 +34,9 @@ import com.roamly.app.model.ProfileException
 import com.roamly.app.model.TravelStyle
 import com.roamly.app.util.AppLocale
 
-/** Placeholder avatar (initials, or a person icon) until profile photos are supported. */
+/** Profile photo, or initials / a person icon when there is none. */
 @Composable
-internal fun ProfileAvatar(fullName: String?, modifier: Modifier = Modifier, size: Dp = 96.dp) {
+internal fun ProfileAvatar(fullName: String?, modifier: Modifier = Modifier, size: Dp = 96.dp, avatarUrl: String? = null) {
     val initials = fullName.orEmpty()
         .split(' ')
         .filter { it.isNotBlank() }
@@ -49,7 +49,14 @@ internal fun ProfileAvatar(fullName: String?, modifier: Modifier = Modifier, siz
         modifier = modifier.size(size),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            if (initials.isEmpty()) {
+            if (avatarUrl != null) {
+                coil3.compose.AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(size),
+                )
+            } else if (initials.isEmpty()) {
                 Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(size / 2))
             } else {
                 Text(initials, style = MaterialTheme.typography.headlineMedium)

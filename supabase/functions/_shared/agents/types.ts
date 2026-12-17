@@ -35,7 +35,7 @@ export type VerifiedPlace = {
 export type PlacesResult = {
   places: VerifiedPlace[];
   /** "openstreetmap": sunucu aradi; "client": telefon OSM'den alip gonderdi; "saved": kayitli plandan; "none": bulunamadi. */
-  source: "openstreetmap" | "wikipedia" | "client" | "saved" | "none";
+  source: "openstreetmap" | "wikipedia" | "client" | "saved" | "cache" | "none";
   center: LatLon | null;
   /** Aramanin yaricapi (metre); Orchestrator seyrek sonucta genis arama ister. */
   radiusM: number;
@@ -138,6 +138,8 @@ export type PlanRequest = {
   overrides?: { budgetLevel?: BudgetLevel; extraInterests?: string[]; avoidPlace?: string };
   /** Telefonun OpenStreetMap'ten aldigi ham mekan ogeleri (sunucudan OSM'e erisim guvenilir degil). */
   osm?: { center: LatLon; elements: OsmElement[] };
+  /** Sunucunun sehir onbellegindeki dogrulanmis mekanlar (varsa OSM/Vikipedi'ye hic sorulmaz). */
+  cached?: { center: LatLon; places: VerifiedPlace[] };
 };
 
 /** OpenStreetMap ogesinin ihtiyac duyulan alanlari. */

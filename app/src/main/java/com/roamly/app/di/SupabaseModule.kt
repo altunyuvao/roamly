@@ -13,6 +13,7 @@ import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.functions.Functions
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.storage.storage
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.seconds
 
@@ -39,6 +40,7 @@ object SupabaseModule {
                 flowType = FlowType.PKCE
             }
             install(Postgrest)
+            install(io.github.jan.supabase.storage.Storage)
             install(Functions)
         }
     }
@@ -50,4 +52,8 @@ object SupabaseModule {
     @Provides
     @Singleton
     fun providePostgrest(client: SupabaseClient): Postgrest = client.postgrest
+
+    @Provides
+    @Singleton
+    fun provideStorage(client: SupabaseClient): io.github.jan.supabase.storage.Storage = client.storage
 }

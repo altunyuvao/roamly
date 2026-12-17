@@ -96,7 +96,10 @@ async function gather(deps: Deps, req: PlanRequest, dayCount: number, startedAt:
   const fromPhone = req.osm ? await placesFromOsm(deps, { center: req.osm.center, elements: req.osm.elements, interests }) : null;
   const savedRef = req.saved?.reference_places;
   let places: PlacesResult;
-  if (fromPhone && fromPhone.places.length > 0) {
+  if (req.cached && req.cached.places.length > 0) {
+    deps.trace.decide(`D2: Sehir onbelleginden ${req.cached.places.length} mekan alindi; OSM/Vikipedi'ye sorulmadi.`);
+    places = { places: req.cached.places, source: "cache", center: req.cached.center, radiusM: 7000, interestsUsed: interests };
+  } else if (fromPhone && fromPhone.places.length > 0) {
     deps.trace.decide(`D2: Mekanlar telefondan geldi (${fromPhone.places.length}); sunucu aramasi atlandi.`);
     places = fromPhone;
   } else if (Array.isArray(savedRef) && savedRef.length > 0 && req.saved?.center) {

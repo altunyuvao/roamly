@@ -141,7 +141,9 @@ class AiPlanRepositoryImpl @Inject constructor(
             null
         } else {
             val q = ResponseJson.parseToJsonElement(response.bodyAsText()).jsonObject
-            val center = q["center"]?.jsonObject
+            // The server already has this city's places saved: nothing to fetch.
+            val cached = q["cached"]?.jsonPrimitive?.content == "true"
+            val center = if (cached) null else q["center"]?.jsonObject
             val query = q["query"]?.jsonPrimitive?.content
             val wide = q["wide_query"]?.jsonPrimitive?.content
             if (center == null || query == null) {

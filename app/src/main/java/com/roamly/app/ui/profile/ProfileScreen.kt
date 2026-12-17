@@ -182,7 +182,7 @@ private fun ProfileDetails(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ProfileAvatar(fullName = profile.fullName)
+        ProfileAvatar(fullName = profile.fullName, avatarUrl = profile.avatarUrl)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 profile.fullName ?: stringResource(R.string.profile_no_name),

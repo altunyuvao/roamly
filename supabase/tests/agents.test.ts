@@ -548,3 +548,57 @@ test("Vikipedi yedegi: OSM yeterli mekan verdiyse kullanilmaz; az verdiyse eksig
   assert.equal(r.source, "openstreetmap");
   assert.ok(r.places.some((p) => p.name === "Tour Eiffel") && r.places.some((p) => p.name === "Colosseum"));
 });
+
+// ------------------------------------------------------------------ Sehir onbellegi
+
+import { cacheKey, loadPlaceCache, savePlaceCache } from "../functions/_shared/agents/placecache.ts";
+
+function fakeAdmin(row: Record<string, unknown> | null) {
+  const upserts: unknown[] = [];
+  const admin = {
+    from: () => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }),
+      upsert: async (v: unknown) => { upserts.push(v); return { error: null }; },
+    }),
+  };
+  return { admin, upserts };
+}
+
+const CACHED_PLACES = Array.from({ length: 10 }, (_, i) => ({
+  name: `Onbellek Yeri ${i}`, category: "tarihi yer", lat: CENTER.lat + i / 1000, lon: CENTER.lon, fee: { kind: "unknown" }, wellKnown: false,
+})) as any[];
+
+test("cacheKey: buyuk/kucuk harf ve bosluk fark etmez", () => {
+  assert.equal(cacheKey(" Roma ", "ITALY"), cacheKey("roma", "italy"));
+  assert.equal(cacheKey("  Paris ", " FRANCE"), "paris|france");
+});
+
+test("Onbellek: taze ve yeterli kayit kullanilir, eski ya da az kayit kullanilmaz", async () => {
+  const now = Date.now();
+  const fresh = fakeAdmin({ center: CENTER, places: CACHED_PLACES, fetched_at: new Date(now - 3600_000).toISOString() });
+  assert.equal((await loadPlaceCache(fresh.admin, "Roma", "Italy", now))?.places.length, 10);
+  const old = fakeAdmin({ center: CENTER, places: CACHED_PLACES, fetched_at: new Date(now - 40 * 24 * 3600_000).toISOString() });
+  assert.equal(await loadPlaceCache(old.admin, "Roma", "Italy", now), null);
+  const few = fakeAdmin({ center: CENTER, places: CACHED_PLACES.slice(0, 3), fetched_at: new Date(now).toISOString() });
+  assert.equal(await loadPlaceCache(few.admin, "Roma", "Italy", now), null);
+  assert.equal(await loadPlaceCache(fakeAdmin(null).admin, "Roma", "Italy", now), null);
+});
+
+test("Onbellek: yalniz yeterli ve gecerli kaynakli sonuc yazilir; hata plani bozmaz", async () => {
+  const a = fakeAdmin(null);
+  await savePlaceCache(a.admin, "Roma", "Italy", CENTER, CACHED_PLACES, "wikipedia");
+  assert.equal(a.upserts.length, 1);
+  await savePlaceCache(a.admin, "Roma", "Italy", CENTER, CACHED_PLACES.slice(0, 3), "wikipedia");
+  await savePlaceCache(a.admin, "Roma", "Italy", CENTER, CACHED_PLACES, "saved");
+  await savePlaceCache(a.admin, "Roma", "Italy", null, CACHED_PLACES, "openstreetmap");
+  assert.equal(a.upserts.length, 1);
+  await savePlaceCache({ from: () => { throw new Error("tablo yok"); } }, "Roma", "Italy", CENTER, CACHED_PLACES, "openstreetmap");
+});
+
+test("Onbellekten gelen mekanlarla plan yapilir: OSM/Vikipedi'ye hic sorulmaz", async () => {
+  const { deps, fetchLog, trace } = makeDeps({}, [planResponse([{ title: "G1" }], [])]);
+  const result = await orchestrate(deps, baseRequest({ cached: { center: CENTER, places: CACHED_PLACES } }));
+  assert.ok(!fetchLog.some((u: string) => u.includes("overpass") || u.includes("wikipedia.org")));
+  assert.equal((result.summary.places as any).source, "cache");
+  assert.ok(trace.decisions.some((d: string) => d.includes("onbelleginden")));
+});

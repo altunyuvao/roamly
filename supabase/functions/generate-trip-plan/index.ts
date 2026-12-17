@@ -17,9 +17,10 @@ import { withSupabase } from "npm:@supabase/server@1";
 import { GeminiError } from "../_shared/agents/deps.ts";
 import { OrchestratorError, orchestrate } from "../_shared/agents/orchestrator.ts";
 import { placesQuery, sanitizeOsm } from "../_shared/agents/places.ts";
+import { loadPlaceCache, savePlaceCache } from "../_shared/agents/placecache.ts";
 import { QUOTA_MESSAGE, withinQuota } from "../_shared/agents/quota.ts";
 import { createDeps, loadUserBudgets } from "../_shared/agents/runtime.ts";
-import type { SavedPlan, TripInfo } from "../_shared/agents/types.ts";
+import type { SavedPlan, TripInfo, VerifiedPlace } from "../_shared/agents/types.ts";
 
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status });
@@ -79,6 +80,10 @@ export default {
     // Telefon once sorguyu ister, OpenStreetMap'e kendisi sorar ve ham sonucu plan isteginde geri gonderir
     // (sunucudan OSM'e erisim guvenilir degil). Gemini kullanilmaz.
     if (body?.action === "places_query") {
+      // Sehir onbellekte varsa telefon OSM'e sormaz.
+      if (await loadPlaceCache(ctx.supabaseAdmin, trip.destination_city, trip.destination_country)) {
+        return json({ cached: true });
+      }
       try {
         const q = await placesQuery(createDeps(apiKey, 0), {
           city: trip.destination_city,
@@ -103,6 +108,7 @@ export default {
 
     try {
       const deps = createDeps(apiKey);
+      const cached = isDay ? null : await loadPlaceCache(ctx.supabaseAdmin, trip.destination_city, trip.destination_country);
       const result = await orchestrate(deps, {
         mode: isDay ? "day" : "plan",
         trip: trip as TripInfo,
@@ -112,7 +118,13 @@ export default {
         instruction: typeof body?.instruction === "string" ? body.instruction.trim().slice(0, 400) : undefined,
         saved,
         osm: sanitizeOsm(body?.osm) ?? undefined,
+        cached: cached ?? undefined,
       });
+      if (!isDay && !cached && result.planJson) {
+        const src = (result.summary?.places as { source?: string } | undefined)?.source ?? "";
+        const pj = result.planJson as { center?: { lat: number; lon: number } | null; reference_places?: VerifiedPlace[] };
+        await savePlaceCache(ctx.supabaseAdmin, trip.destination_city, trip.destination_country, pj.center ?? null, pj.reference_places ?? [], src);
+      }
       return json({
         trip_id: trip.id,
         plan: result.text,
