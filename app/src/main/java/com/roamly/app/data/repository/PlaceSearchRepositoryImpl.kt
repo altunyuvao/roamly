@@ -26,7 +26,7 @@ class PlaceSearchRepositoryImpl @Inject constructor() : PlaceSearchRepository {
         val q = query.trim()
         if (q.length < 2) return@withContext emptyList()
         try {
-            val url = "https://geocoding-api.open-meteo.com/v1/search?count=8&language=tr&format=json&name=" +
+            val url = "https://geocoding-api.open-meteo.com/v1/search?count=8&language=${com.roamly.app.util.currentLanguage.tag}&format=json&name=" +
                 URLEncoder.encode(q, "UTF-8")
             getJson(url).jsonObject["results"]?.jsonArray.orEmpty()
                 .map { it.jsonObject }

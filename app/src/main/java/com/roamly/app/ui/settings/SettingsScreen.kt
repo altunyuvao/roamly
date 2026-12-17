@@ -1,6 +1,8 @@
 package com.roamly.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +21,12 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -31,6 +38,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.roamly.app.data.ThemeMode
+import com.roamly.app.ui.profile.icon
+import com.roamly.app.ui.profile.labelRes
+import com.roamly.app.util.AppLanguage
+import com.roamly.app.model.Interest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,15 +59,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.roamly.app.R
 
-/** "Ayarlar": account shortcuts and sign-out. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** "Ayarlar": travel preferences (interests), look and language, account shortcuts and sign-out. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
     onEditProfile: () -> Unit,
     onEditInterests: () -> Unit,
     onLogout: () -> Unit,
+    viewModel: SettingsViewModel = hiltViewModel(),
 ) {
+    val uiState by viewModel.uiState.collectAsState()
+    val themeMode by viewModel.themeMode.collectAsState()
+    val language by viewModel.language.collectAsState()
+    val context = LocalContext.current
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.reloadInterests() }
     var confirmLogout by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -73,9 +96,54 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            SectionTitle(R.string.settings_section_interests)
+            InterestsCard(uiState, onEdit = onEditInterests)
+
+            SectionTitle(R.string.settings_section_appearance)
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Filled.DarkMode, null, tint = MaterialTheme.colorScheme.primary)
+                        Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.titleMedium)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            ThemeMode.System to R.string.settings_theme_system,
+                            ThemeMode.Light to R.string.settings_theme_light,
+                            ThemeMode.Dark to R.string.settings_theme_dark,
+                        ).forEach { (mode, label) ->
+                            FilterChip(
+                                selected = themeMode == mode,
+                                onClick = { viewModel.setThemeMode(mode) },
+                                label = { Text(stringResource(label)) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.size(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Filled.Language, null, tint = MaterialTheme.colorScheme.primary)
+                        Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(AppLanguage.Turkish to "Türkçe", AppLanguage.English to "English").forEach { (lang, label) ->
+                            FilterChip(
+                                selected = language == lang,
+                                onClick = {
+                                    if (language != lang) {
+                                        viewModel.setLanguage(lang)
+                                        // Recreate so every screen reads its strings again in the new language.
+                                        (context as? android.app.Activity)?.recreate()
+                                    }
+                                },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                }
+            }
+
             SectionTitle(R.string.settings_section_account)
             SettingsRow(Icons.Filled.Edit, stringResource(R.string.settings_edit_profile), onClick = onEditProfile)
-            SettingsRow(Icons.Filled.Favorite, stringResource(R.string.settings_edit_interests), onClick = onEditInterests)
 
             SectionTitle(R.string.settings_section_about)
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
@@ -153,6 +221,41 @@ private fun SettingsRow(icon: ImageVector, label: String, onClick: () -> Unit) {
             Spacer(Modifier.size(16.dp))
             Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InterestsCard(state: SettingsUiState, onEdit: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Filled.Favorite, null, tint = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.settings_interests_hint), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            }
+            val interests = state.interests
+            when {
+                interests == null && !state.interestsFailed -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                interests == null -> Text(stringResource(R.string.interests_section_load_failed), style = MaterialTheme.typography.bodyMedium)
+                interests.isEmpty() -> Text(
+                    stringResource(R.string.interests_none_selected),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Interest.entries.filter { it in interests }.forEach {
+                        AssistChip(
+                            onClick = onEdit,
+                            label = { Text(stringResource(it.labelRes())) },
+                            leadingIcon = { Icon(it.icon(), null, Modifier.size(18.dp)) },
+                        )
+                    }
+                }
+            }
+            TextButton(onClick = onEdit) {
+                Text(stringResource(if (state.interests.isNullOrEmpty()) R.string.action_add_interests else R.string.action_edit_interests))
+            }
         }
     }
 }

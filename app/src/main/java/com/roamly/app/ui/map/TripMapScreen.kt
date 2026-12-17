@@ -13,6 +13,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,10 +66,10 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
-import java.util.Locale
 
 // OpenFreeMap serves OpenStreetMap-based vector tiles for free, without an API key.
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+private const val DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
 private const val SOURCE_ID = "places-source"
 private const val CIRCLE_LAYER_ID = "places-circles"
 private const val LABEL_LAYER_ID = "places-labels"
@@ -72,6 +81,11 @@ private val CategoryColors = linkedMapOf(
     "müze" to 0xFF6A1B9A.toInt(),
     "park" to 0xFF2E7D32.toInt(),
     "yemek" to 0xFFF9A825.toInt(),
+    "plaj" to 0xFF0288D1.toInt(),
+    "manzara" to 0xFF00897B.toInt(),
+    "tarihi yer" to 0xFF8D6E63.toInt(),
+    "gece hayatı" to 0xFFAD1457.toInt(),
+    "sahne" to 0xFF5E35B1.toInt(),
 )
 private const val DefaultPlaceColor = 0xFF1565C0.toInt()
 
@@ -96,6 +110,16 @@ fun TripMapScreen(
                         )
                     }
                 },
+                actions = {
+                    if (uiState.data?.center != null || uiState.data?.places?.isNotEmpty() == true) {
+                        IconButton(onClick = viewModel::toggleSearch) {
+                            Icon(
+                                if (uiState.searchOpen) Icons.Filled.Clear else Icons.Filled.Search,
+                                contentDescription = stringResource(R.string.map_search),
+                            )
+                        }
+                    }
+                },
             )
         },
     ) { innerPadding ->
@@ -118,6 +142,10 @@ fun TripMapScreen(
                 else -> {
                     PlacesMap(
                         data = data,
+                        extra = uiState.searchHit,
+                        focus = uiState.focus,
+                        onFocusConsumed = viewModel::onFocusConsumed,
+                        dark = MaterialTheme.colorScheme.background.luminance() < 0.5f,
                         onSelect = viewModel::onSelect,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -125,6 +153,19 @@ fun TripMapScreen(
                         InfoCard(stringResource(R.string.map_locating), Modifier.align(Alignment.TopCenter))
                     } else if (data.places.isEmpty()) {
                         InfoCard(stringResource(R.string.map_no_places), Modifier.align(Alignment.TopCenter))
+                    }
+                    if (uiState.searchOpen) {
+                        SearchPanel(
+                            query = uiState.query,
+                            matches = uiState.matches,
+                            isSearchingRemote = uiState.isSearchingRemote,
+                            notFound = uiState.remoteNotFound,
+                            canSearchMap = data.center != null,
+                            onQueryChange = viewModel::onQueryChange,
+                            onPick = viewModel::onPickMatch,
+                            onSearchMap = viewModel::searchOnMap,
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
                     }
                     val selected = uiState.selected
                     if (selected != null) {
@@ -139,7 +180,15 @@ fun TripMapScreen(
 }
 
 @Composable
-private fun PlacesMap(data: MapData, onSelect: (MapPlace?) -> Unit, modifier: Modifier = Modifier) {
+private fun PlacesMap(
+    data: MapData,
+    extra: MapPlace?,
+    focus: MapPlace?,
+    onFocusConsumed: () -> Unit,
+    dark: Boolean,
+    onSelect: (MapPlace?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember {
@@ -173,17 +222,23 @@ private fun PlacesMap(data: MapData, onSelect: (MapPlace?) -> Unit, modifier: Mo
         }
     }
 
-    val latest = androidx.compose.runtime.rememberUpdatedState(data)
-    // The style and layers are built once; later place changes only update the data of the source.
-    LaunchedEffect(mapView) {
-        mapView.getMapAsync { map -> setUpMap(map, { latest.value }, onSelect) }
+    val latest = androidx.compose.runtime.rememberUpdatedState(data.copy(places = data.places + listOfNotNull(extra)))
+    // The style and layers are built once per theme; later place changes only update the data of the source.
+    LaunchedEffect(mapView, dark) {
+        mapView.getMapAsync { map -> setUpMap(map, { latest.value }, onSelect, dark) }
     }
-    LaunchedEffect(mapView, data.places) {
+    LaunchedEffect(mapView, data.places, extra) {
         mapView.getMapAsync { map ->
             map.getStyle { style ->
-                (style.getSource(SOURCE_ID) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(data.places.map(::placeFeature)))
-                fitCamera(map, data)
+                (style.getSource(SOURCE_ID) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(latest.value.places.map(::placeFeature)))
+                if (extra == null) fitCamera(map, data)
             }
+        }
+    }
+    LaunchedEffect(mapView, focus) {
+        if (focus != null) {
+            mapView.getMapAsync { map -> map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(focus.lat, focus.lon), 15.0)) }
+            onFocusConsumed()
         }
     }
 
@@ -208,8 +263,8 @@ private fun fitCamera(map: MapLibreMap, data: MapData) {
     }
 }
 
-private fun setUpMap(map: MapLibreMap, dataProvider: () -> MapData, onSelect: (MapPlace?) -> Unit) {
-    map.setStyle(STYLE_URL) { style ->
+private fun setUpMap(map: MapLibreMap, dataProvider: () -> MapData, onSelect: (MapPlace?) -> Unit, dark: Boolean) {
+    map.setStyle(if (dark) DARK_STYLE_URL else STYLE_URL) { style ->
         val data = dataProvider()
         val features = data.places.map(::placeFeature)
         style.addSource(GeoJsonSource(SOURCE_ID, FeatureCollection.fromFeatures(features)))
@@ -238,8 +293,8 @@ private fun setUpMap(map: MapLibreMap, dataProvider: () -> MapData, onSelect: (M
                 PropertyFactory.textOffset(arrayOf(0f, 1.2f)),
                 PropertyFactory.textOptional(true),
                 PropertyFactory.textAllowOverlap(false),
-                PropertyFactory.textColor(android.graphics.Color.DKGRAY),
-                PropertyFactory.textHaloColor(android.graphics.Color.WHITE),
+                PropertyFactory.textColor(if (dark) android.graphics.Color.WHITE else android.graphics.Color.DKGRAY),
+                PropertyFactory.textHaloColor(if (dark) 0xFF17101F.toInt() else android.graphics.Color.WHITE),
                 PropertyFactory.textHaloWidth(1.5f),
             ),
         )
@@ -304,7 +359,7 @@ private fun Legend(modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CategoryColors.keys.forEach { category ->
+            CategoryColors.keys.take(4).forEach { category ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CategoryDot(category)
                     Text(category.titleCaseTr(), style = MaterialTheme.typography.labelMedium)
@@ -341,4 +396,97 @@ private fun CategoryDot(category: String) {
 }
 
 private fun String.titleCaseTr(): String =
-    replaceFirstChar { it.titlecase(Locale.forLanguageTag("tr")) }
+    replaceFirstChar { it.titlecase(com.roamly.app.util.AppLocale) }
+
+/** Search box over the map: finds places of the plan by name, or any place near the trip's city. */
+@Composable
+private fun SearchPanel(
+    query: String,
+    matches: List<MapPlace>,
+    isSearchingRemote: Boolean,
+    notFound: Boolean,
+    canSearchMap: Boolean,
+    onQueryChange: (String) -> Unit,
+    onPick: (MapPlace) -> Unit,
+    onSearchMap: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+    ) {
+        Column(Modifier.padding(bottom = 4.dp)) {
+            TextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = { Text(stringResource(R.string.map_search_hint)) },
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearchMap() }),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            matches.take(5).forEach { place ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onPick(place) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CategoryDot(place.category)
+                    Column(Modifier.weight(1f)) {
+                        Text(place.name, style = MaterialTheme.typography.bodyLarge)
+                        place.day?.let {
+                            Text(
+                                stringResource(R.string.ai_plan_day, it),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            if (canSearchMap && query.trim().length >= 2) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isSearchingRemote, onClick = onSearchMap)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (isSearchingRemote) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Filled.Place, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Text(
+                        stringResource(R.string.map_search_on_map, query.trim()),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            if (notFound) {
+                Text(
+                    stringResource(R.string.map_search_not_found),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}

@@ -21,6 +21,16 @@ data class TripMapUiState(
     val selected: MapPlace? = null,
     /** True while the phone is looking up the positions of the plan's places. */
     val isLocating: Boolean = false,
+    val searchOpen: Boolean = false,
+    val query: String = "",
+    /** Places of the plan whose name contains the query. */
+    val matches: List<MapPlace> = emptyList(),
+    /** A place found by searching the map near the trip's city; shown with a marker until the search is closed. */
+    val searchHit: MapPlace? = null,
+    val isSearchingRemote: Boolean = false,
+    val remoteNotFound: Boolean = false,
+    /** Where the camera should fly to next; consumed by the screen. */
+    val focus: MapPlace? = null,
 )
 
 @HiltViewModel
@@ -64,6 +74,43 @@ class TripMapViewModel @Inject constructor(
     }
 
     fun onSelect(place: MapPlace?) = _uiState.update { it.copy(selected = place) }
+
+    fun toggleSearch() = _uiState.update {
+        if (it.searchOpen) it.copy(searchOpen = false, query = "", matches = emptyList(), searchHit = null, remoteNotFound = false)
+        else it.copy(searchOpen = true)
+    }
+
+    fun onQueryChange(value: String) = _uiState.update { state ->
+        val q = value.take(60)
+        val needle = q.trim().lowercase()
+        val matches = if (needle.length < 2) emptyList() else state.data?.places.orEmpty().filter { it.name.lowercase().contains(needle) }
+        state.copy(query = q, matches = matches, remoteNotFound = false)
+    }
+
+    /** Picking a place of the plan: select it and fly the camera there. */
+    fun onPickMatch(place: MapPlace) = _uiState.update { it.copy(selected = place, focus = place, searchOpen = false, query = "", matches = emptyList()) }
+
+    fun onFocusConsumed() = _uiState.update { it.copy(focus = null) }
+
+    /** Looks the typed text up on the map near the trip's city (any place, not only the plan's). */
+    fun searchOnMap() {
+        val state = _uiState.value
+        val center = state.data?.center ?: return
+        val q = state.query.trim()
+        if (q.length < 2 || state.isSearchingRemote) return
+        _uiState.update { it.copy(isSearchingRemote = true, remoteNotFound = false) }
+        viewModelScope.launch {
+            val hit = placeSearch.geocodePlace(q, center.lat, center.lon)
+            _uiState.update {
+                if (hit == null) {
+                    it.copy(isSearchingRemote = false, remoteNotFound = true)
+                } else {
+                    val place = MapPlace(q, "arama", hit.first, hit.second)
+                    it.copy(isSearchingRemote = false, searchHit = place, selected = place, focus = place, searchOpen = false, matches = emptyList())
+                }
+            }
+        }
+    }
 }
 
 private const val MAX_DISTANCE_KM = 40.0

@@ -57,6 +57,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.roamly.app.R
 import com.roamly.app.model.Destination
+import com.roamly.app.model.cityName
+import com.roamly.app.model.countryName
+import com.roamly.app.model.highlightText
+import com.roamly.app.util.AppLanguage
+import com.roamly.app.util.currentLanguage
 import com.roamly.app.model.PlaceSuggestion
 import com.roamly.app.ui.components.MainTab
 import com.roamly.app.ui.components.RoamlyBottomBar
@@ -85,6 +90,7 @@ fun HomeScreen(
         onOpenAssistant = onOpenAssistant,
         onTripClick = onTripClick,
         onFilter = viewModel::onFilter,
+        onCountry = viewModel::onCountry,
     )
 }
 
@@ -98,6 +104,7 @@ private fun HomeContent(
     onOpenAssistant: () -> Unit,
     onTripClick: (String) -> Unit,
     onFilter: (com.roamly.app.model.Interest?) -> Unit,
+    onCountry: (String?) -> Unit,
 ) {
     val searching = uiState.query.trim().length >= 2
     Scaffold(
@@ -135,6 +142,25 @@ private fun HomeContent(
                     item { UpcomingTripCard(trip, onClick = { onTripClick(trip.id) }) }
                 }
                 item { AssistantBanner(onOpenAssistant) }
+                if (uiState.countries.isNotEmpty()) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                stringResource(R.string.home_countries),
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(uiState.countries, key = { it.nameEn }) { c ->
+                                    CountryCardItem(c, selected = uiState.countryFilter == c.nameEn, onClick = { onCountry(c.nameEn) })
+                                }
+                            }
+                        }
+                    }
+                }
                 item {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -173,7 +199,7 @@ private fun HomeContent(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         items(uiState.recommended, key = { it.destination.id }) { item ->
-                            DestinationCard(item, onClick = { onPlanTrip(item.destination.city, item.destination.country) })
+                            DestinationCard(item, onClick = { onPlanTrip(item.destination.cityName(), item.destination.countryName()) })
                         }
                     }
                 }
@@ -243,8 +269,12 @@ private fun SearchResultRow(place: PlaceSuggestion, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(44.dp)) {
-            Icon(Icons.Filled.Place, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(11.dp))
+        com.roamly.app.ui.components.CityPhoto(
+            city = place.city,
+            country = place.country,
+            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)),
+        ) {
+            Icon(Icons.Filled.Place, null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.align(Alignment.Center).size(22.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(place.city, style = MaterialTheme.typography.titleMedium)
@@ -301,6 +331,37 @@ private fun UpcomingTripCard(trip: com.roamly.app.model.Trip, onClick: () -> Uni
                 Text(trip.destinationCity, style = MaterialTheme.typography.headlineMedium, color = Color.White)
                 Text(trip.destinationCountry, style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.9f))
             }
+        }
+    }
+}
+
+@Composable
+private fun CountryCardItem(country: CountryCard, selected: Boolean, onClick: () -> Unit) {
+    val name = if (currentLanguage == AppLanguage.English) country.nameEn else country.name
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        border = if (selected) androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = Modifier.width(132.dp).height(96.dp),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().background(RoamlyGradient))
+            if (country.photoUrl != null) {
+                AsyncImage(model = country.photoUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000)), startY = 40f)),
+            )
+            Text(
+                name,
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
+            )
         }
     }
 }
@@ -375,10 +436,10 @@ private fun DestinationCard(item: RecommendedDestination, onClick: () -> Unit) {
                         )
                     }
                 }
-                Text(d.city, style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                Text(d.country, style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.85f))
+                Text(d.cityName(), style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Text(d.countryName(), style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.85f))
                 Text(
-                    d.highlight,
+                    d.highlightText(),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.9f),
                     maxLines = 2,
@@ -410,6 +471,7 @@ private fun HomeContentPreview() {
             onOpenAssistant = {},
             onTripClick = {},
             onFilter = {},
+            onCountry = {},
         )
     }
 }
