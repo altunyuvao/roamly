@@ -34,7 +34,8 @@ export type VerifiedPlace = {
 
 export type PlacesResult = {
   places: VerifiedPlace[];
-  source: "openstreetmap" | "none";
+  /** "openstreetmap": sunucu aradi; "client": telefon OSM'den alip gonderdi; "saved": kayitli plandan; "none": bulunamadi. */
+  source: "openstreetmap" | "client" | "saved" | "none";
   center: LatLon | null;
   /** Aramanin yaricapi (metre); Orchestrator seyrek sonucta genis arama ister. */
   radiusM: number;
@@ -133,6 +134,16 @@ export type PlanRequest = {
   saved?: SavedPlan | null;
   /** Oneri modunda gecici olarak degistirilen ayarlar. */
   overrides?: { budgetLevel?: BudgetLevel; extraInterests?: string[]; avoidPlace?: string };
+  /** Telefonun OpenStreetMap'ten aldigi ham mekan ogeleri (sunucudan OSM'e erisim guvenilir degil). */
+  osm?: { center: LatLon; elements: OsmElement[] };
+};
+
+/** OpenStreetMap ogesinin ihtiyac duyulan alanlari. */
+export type OsmElement = {
+  lat?: number;
+  lon?: number;
+  center?: { lat: number; lon: number };
+  tags?: Record<string, string>;
 };
 
 export type SavedPlan = {
@@ -142,6 +153,8 @@ export type SavedPlan = {
   places?: MapPlace[];
   unplaced?: PlannedPlace[];
   center?: LatLon | null;
+  /** Plan olusturulurken kullanilan dogrulanmis mekanlar; gun yenileme ve asistan bunlari tekrar kullanir. */
+  reference_places?: VerifiedPlace[];
 };
 
 export type OrchestratorResult = {

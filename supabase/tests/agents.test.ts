@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { createGemini, createTrace } from "../functions/_shared/agents/deps.ts";
 import { findVerified, normalizeName } from "../functions/_shared/agents/names.ts";
 import { budgetAgent, reviewBudget } from "../functions/_shared/agents/budget.ts";
-import { buildOverpassQuery, selectPlaces } from "../functions/_shared/agents/places.ts";
+import { buildOverpassQuery, placesQuery, sanitizeOsm, selectPlaces } from "../functions/_shared/agents/places.ts";
 import { validatorAgent } from "../functions/_shared/agents/validator.ts";
 import { OrchestratorError, orchestrate } from "../functions/_shared/agents/orchestrator.ts";
 import {
@@ -431,4 +431,73 @@ test("Iz kaydi API anahtarini, tokeni veya kullanici bilgisini icermez", async (
   assert.ok(!all.includes("SECRET_KEY_123"));
   assert.ok(!all.includes("gizli-not"));
   assert.ok(lines.length > 0 && lines.every((l) => JSON.parse(l).t));
+});
+
+// ------------------------------------------------------------------ Telefon kaynakli mekanlar
+
+test("Telefondan gelen OSM verisi kullanilir: sunucu Overpass'e hic gitmez, plan referans mekanlari saklar", async () => {
+  // Sunucunun kendi aramasi bos donerdi; ama telefon gercek listeyi gonderdi.
+  const { deps, fetchState, gemini, trace } = makeDeps({ osm: [], osmFirst: [] }, [CLEAN_PLAN]);
+  const result = await orchestrate(deps, baseRequest({ osm: { center: CENTER, elements: DEFAULT_OSM } }));
+  assert.equal(fetchState.overpassCalls, 0);
+  assert.equal(gemini.calls, 1);
+  const pj = result.planJson as Record<string, any>;
+  assert.equal(pj.places.length, 3, "dogrulanmis mekanlarin koordinati kullanilmali");
+  assert.deepEqual(pj.unverified, []);
+  assert.ok(pj.reference_places.length >= 9);
+  assert.ok(trace.events.some((e) => e.agent === "places" && e.task === "client_supplied"));
+  assert.ok(gemini.prompts[0].includes("Tour Eiffel"));
+});
+
+test("Telefon listesi bossa sunucu kendi aramasina doner", async () => {
+  const { deps, fetchState } = makeDeps({}, [CLEAN_PLAN]);
+  await orchestrate(deps, baseRequest({ osm: { center: CENTER, elements: [] } }));
+  assert.equal(fetchState.overpassCalls, 1);
+});
+
+test("Tek gun modu: kayitli planin dogrulanmis mekanlari yeniden kullanilir, OSM'e gidilmez", async () => {
+  const saved: SavedPlan = {
+    overview: ["x"],
+    days: [
+      { day: 1, title: "Bir", morning: ["a"], afternoon: ["b"], evening: ["c"], notes: [] },
+      { day: 2, title: "Iki", morning: ["a"], afternoon: ["b"], evening: ["c"], notes: [] },
+    ],
+    places: [],
+    unplaced: [],
+    center: CENTER,
+    reference_places: verifiedFromDefault(),
+  };
+  const newDay = dayResponse({ title: "Sakin gün" }, [{ name: "Pont Neuf", local_name: "Pont Neuf", category: "gezilecek yer", day: 2 }]);
+  const { deps, fetchState } = makeDeps({ osm: [], osmFirst: [] }, [newDay]);
+  const result = await orchestrate(deps, baseRequest({ mode: "day", day: 2, saved }));
+  assert.equal(fetchState.overpassCalls, 0);
+  const pj = result.planJson as Record<string, any>;
+  assert.ok(pj.places.some((p: any) => p.name === "Pont Neuf"), "gercek koordinat kayitli listeden gelmeli");
+  assert.ok(pj.reference_places.length >= 9, "referans liste korunmali");
+});
+
+test("sanitizeOsm: gecersiz veriyi reddeder, bilinmeyen alanlari ve fazla ogeleri atar", () => {
+  assert.equal(sanitizeOsm(null), null);
+  assert.equal(sanitizeOsm({ center: { lat: 999, lon: 0 }, elements: [] }), null);
+  assert.equal(sanitizeOsm({ center: { lat: 1, lon: 1 }, elements: "x" }), null);
+  const clean = sanitizeOsm({
+    center: { lat: 48.8, lon: 2.3 },
+    elements: [
+      { lat: 1, lon: 2, tags: { name: "A", tourism: "museum", secret: "x", website: 5 } },
+      { center: { lat: 3, lon: 4 }, tags: { name: "B".repeat(500) } },
+      { tags: { name: "konumsuz" } },
+      null,
+    ],
+  })!;
+  assert.equal(clean.elements.length, 2);
+  assert.deepEqual(clean.elements[0].tags, { name: "A", tourism: "museum" });
+  assert.equal(clean.elements[1].tags!.name.length, 120);
+});
+
+test("placesQuery: sehir merkezini ve normal/genis sorguyu dondurur (Gemini kullanmaz)", async () => {
+  const { deps, gemini } = makeDeps({}, []);
+  const q = await placesQuery(deps, { city: "Paris", country: "France", interests: ["history"] });
+  assert.deepEqual(q!.center, CENTER);
+  assert.ok(q!.query.includes("around:7000") && q!.wide_query.includes("around:14000"));
+  assert.equal(gemini.calls, 0);
 });

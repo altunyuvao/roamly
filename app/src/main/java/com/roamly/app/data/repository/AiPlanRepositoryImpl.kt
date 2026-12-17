@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.exceptions.RestException
@@ -30,6 +31,7 @@ import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val FUNCTION_NAME = "generate-trip-plan"
+private const val MIN_ELEMENTS = 15
 private const val PLANS_TABLE = "trip_plans"
 
 private val ResponseJson = Json { ignoreUnknownKeys = true }
@@ -42,6 +44,7 @@ private val ResponseJson = Json { ignoreUnknownKeys = true }
 class AiPlanRepositoryImpl @Inject constructor(
     private val client: SupabaseClient,
     private val postgrest: Postgrest,
+    private val osmFetcher: OsmPlacesFetcher,
 ) : AiPlanRepository {
 
     private val cache = ConcurrentHashMap<String, AiTripPlan>()
@@ -115,10 +118,47 @@ class AiPlanRepositoryImpl @Inject constructor(
         Result.failure(AiPlanException(AiPlanError.Unknown, e))
     }
 
-    override suspend fun generatePlan(tripId: String): Result<AiTripPlan> = invokePlan(tripId, GeneratePlanRequest(tripId))
+    override suspend fun generatePlan(tripId: String): Result<AiTripPlan> =
+        invokePlan(tripId, GeneratePlanRequest(tripId, osm = phoneOsm(tripId)))
 
-    override suspend fun regenerateDay(tripId: String, day: Int, instruction: String): Result<AiTripPlan> =
-        invokePlan(tripId, GeneratePlanRequest(tripId, day = day, instruction = instruction.trim().ifEmpty { null }))
+    override suspend fun regenerateDay(tripId: String, day: Int, instruction: String): Result<AiTripPlan> {
+        // Plans made since the agents' real-places check keep their verified places; older ones need them again.
+        val hasPlaces = loadSavedPlan(tripId)?.json?.contains("reference_places") == true
+        return invokePlan(
+            tripId,
+            GeneratePlanRequest(tripId, day = day, instruction = instruction.trim().ifEmpty { null }, osm = if (hasPlaces) null else phoneOsm(tripId)),
+        )
+    }
+
+    /**
+     * The cloud cannot reach OpenStreetMap reliably, so the phone does it: the function tells which query to run
+     * (and the city centre), the phone runs it and sends the real places along with the plan request.
+     * Returns null when anything fails; the function then tries on its own.
+     */
+    private suspend fun phoneOsm(tripId: String): JsonElement? = try {
+        val response = client.functions.invoke(function = FUNCTION_NAME, body = PlacesQueryRequest(tripId))
+        if (!response.status.isSuccess()) {
+            null
+        } else {
+            val q = ResponseJson.parseToJsonElement(response.bodyAsText()).jsonObject
+            val center = q["center"]?.jsonObject
+            val query = q["query"]?.jsonPrimitive?.content
+            val wide = q["wide_query"]?.jsonPrimitive?.content
+            if (center == null || query == null) {
+                null
+            } else {
+                var elements = osmFetcher.fetch(query)
+                if ((elements?.size ?: 0) < MIN_ELEMENTS && wide != null) {
+                    osmFetcher.fetch(wide)?.let { if (it.size > (elements?.size ?: 0)) elements = it }
+                }
+                elements?.takeIf { it.isNotEmpty() }?.let { buildJsonObject { put("center", center); put("elements", it) } }
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
 
     private suspend fun invokePlan(tripId: String, request: GeneratePlanRequest): Result<AiTripPlan> = try {
         val response = client.functions.invoke(function = FUNCTION_NAME, body = request)
@@ -171,6 +211,14 @@ private data class GeneratePlanRequest(
     @SerialName("trip_id") val tripId: String,
     val day: Int? = null,
     val instruction: String? = null,
+    /** Real places the phone fetched from OpenStreetMap ({center, elements}); null when it could not. */
+    val osm: JsonElement? = null,
+)
+
+@Serializable
+private data class PlacesQueryRequest(
+    @SerialName("trip_id") val tripId: String,
+    val action: String = "places_query",
 )
 
 @Serializable

@@ -9,7 +9,7 @@
 
 import type { Deps } from "./deps.ts";
 import { traced } from "./deps.ts";
-import type { FeeInfo, LatLon, PlacesResult, VerifiedPlace } from "./types.ts";
+import type { FeeInfo, LatLon, OsmElement, PlacesResult, VerifiedPlace } from "./types.ts";
 
 const USER_AGENT = "Roamly-App/1.0";
 
@@ -17,13 +17,6 @@ const OVERPASS_ENDPOINTS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",
 ];
-
-type OsmElement = {
-  lat?: number;
-  lon?: number;
-  center?: { lat: number; lon: number };
-  tags?: Record<string, string>;
-};
 
 /** Ilgi alani -> ek Overpass kosullari ({a} yaricap, {lat},{lon} konumla doldurulur). */
 const INTEREST_CLAUSES: Record<string, string[]> = {
@@ -192,4 +185,77 @@ export async function placesAgent(
   } catch {
     return empty(center);
   }
+}
+
+const OSM_TAG_KEYS = [
+  "name", "name:tr", "tourism", "historic", "natural", "leisure", "amenity", "fee", "charge", "wikidata", "wikipedia", "website",
+];
+const MAX_OSM_ELEMENTS = 600;
+
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** Telefondan gelen ham veriyi temizler: yalnizca bilinen alanlar, sinirli sayi ve uzunluk. Gecersizse null. */
+export function sanitizeOsm(raw: unknown): { center: LatLon; elements: OsmElement[] } | null {
+  const r = raw as { center?: { lat?: unknown; lon?: unknown }; elements?: unknown } | null;
+  if (!r || !isNum(r.center?.lat) || !isNum(r.center?.lon) || !Array.isArray(r.elements)) return null;
+  const center = { lat: r.center.lat, lon: r.center.lon };
+  if (Math.abs(center.lat) > 90 || Math.abs(center.lon) > 180) return null;
+  const elements: OsmElement[] = [];
+  for (const e of r.elements.slice(0, MAX_OSM_ELEMENTS) as Record<string, unknown>[]) {
+    if (!e || typeof e !== "object") continue;
+    const c = e.center as { lat?: unknown; lon?: unknown } | undefined;
+    const out: OsmElement = {};
+    if (isNum(e.lat) && isNum(e.lon)) {
+      out.lat = e.lat;
+      out.lon = e.lon;
+    } else if (c && isNum(c.lat) && isNum(c.lon)) {
+      out.center = { lat: c.lat, lon: c.lon };
+    } else continue;
+    const tags: Record<string, string> = {};
+    const src = (e.tags ?? {}) as Record<string, unknown>;
+    for (const k of OSM_TAG_KEYS) if (typeof src[k] === "string") tags[k] = (src[k] as string).slice(0, 120);
+    out.tags = tags;
+    elements.push(out);
+  }
+  return { center, elements };
+}
+
+/**
+ * Places Agent (telefon kaynakli): telefonun OpenStreetMap'ten aldigi ham ogeleri ayni kurallarla
+ * (kategori, siralama, sinir) dogrulanmis mekan listesine cevirir. Koordinatlar yine yalnizca OSM kaydindan gelir.
+ */
+export async function placesFromOsm(
+  deps: Deps,
+  input: { center: LatLon; elements: OsmElement[]; interests: string[] },
+): Promise<PlacesResult> {
+  return await traced(
+    deps,
+    "places",
+    "client_supplied",
+    () => {
+      const places = selectPlaces(input.elements);
+      return Promise.resolve({
+        places,
+        source: places.length > 0 ? "client" : "none",
+        center: input.center,
+        radiusM: 7000,
+        interestsUsed: input.interests.filter((i) => i in INTEREST_CLAUSES),
+      } as PlacesResult);
+    },
+    (r) => `${r.places.length} mekan (telefondan), merkez var`,
+  );
+}
+
+/** Telefonun OSM'e gonderecegi sorgular: sehir merkezi + normal ve genis arama. */
+export async function placesQuery(
+  deps: Deps,
+  input: { city: string; country: string; interests: string[] },
+): Promise<{ center: LatLon; query: string; wide_query: string } | null> {
+  const center = await geocodeCity(deps, input.city, input.country);
+  if (!center) return null;
+  return {
+    center,
+    query: buildOverpassQuery(center.lat, center.lon, input.interests, 1),
+    wide_query: buildOverpassQuery(center.lat, center.lon, input.interests, 2),
+  };
 }

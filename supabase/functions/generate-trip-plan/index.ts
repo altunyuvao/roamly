@@ -16,6 +16,7 @@
 import { withSupabase } from "npm:@supabase/server@1";
 import { GeminiError } from "../_shared/agents/deps.ts";
 import { OrchestratorError, orchestrate } from "../_shared/agents/orchestrator.ts";
+import { placesQuery, sanitizeOsm } from "../_shared/agents/places.ts";
 import { createDeps, loadUserBudgets } from "../_shared/agents/runtime.ts";
 import type { SavedPlan, TripInfo } from "../_shared/agents/types.ts";
 
@@ -71,6 +72,21 @@ export default {
     const interests: string[] = (interestRows ?? []).map((r: { interest_key: string }) => r.interest_key);
     const userBudgets = await loadUserBudgets(ctx.supabase, tripId);
 
+    // Telefon once sorguyu ister, OpenStreetMap'e kendisi sorar ve ham sonucu plan isteginde geri gonderir
+    // (sunucudan OSM'e erisim guvenilir degil). Gemini kullanilmaz.
+    if (body?.action === "places_query") {
+      try {
+        const q = await placesQuery(createDeps(apiKey, 0), {
+          city: trip.destination_city,
+          country: trip.destination_country,
+          interests,
+        });
+        return json(q ?? { error: "Şehir bulunamadı." }, q ? 200 : 404);
+      } catch {
+        return json({ error: "Şehir bulunamadı." }, 404);
+      }
+    }
+
     const dayNo = body?.day;
     const isDay = dayNo !== undefined && dayNo !== null;
     let saved: SavedPlan | null = null;
@@ -89,6 +105,7 @@ export default {
         day: isDay ? dayNo : undefined,
         instruction: typeof body?.instruction === "string" ? body.instruction.trim().slice(0, 400) : undefined,
         saved,
+        osm: sanitizeOsm(body?.osm) ?? undefined,
       });
       return json({
         trip_id: trip.id,

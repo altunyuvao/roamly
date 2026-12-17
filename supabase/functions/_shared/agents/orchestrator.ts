@@ -23,7 +23,7 @@ import { budgetAgent, reviewBudget } from "./budget.ts";
 import { geocoderAgent } from "./geocoder.ts";
 import { MAX_LOOKUPS, generateDay, generatePlan, plainTextPlan } from "./planner.ts";
 import type { PlannerInput } from "./planner.ts";
-import { placesAgent } from "./places.ts";
+import { placesAgent, placesFromOsm } from "./places.ts";
 import { validatorAgent } from "./validator.ts";
 import type {
   BudgetLevel,
@@ -87,16 +87,27 @@ export function renderText(plan: { overview: string[]; days: PlanDay[] }): strin
 
 type Gathered = { places: PlacesResult; budget: BudgetPlan; interests: string[] };
 
-/** D2: Places + Budget ajanlarini birlikte calistirir; mekan seyrekse Places'i genis yaricapla tekrarlar. */
+/** D2: Mekan kaynagini secer (telefon > kayitli plan > sunucu aramasi); sunucu aramasi seyrekse genis yaricapla tekrarlar. */
 async function gather(deps: Deps, req: PlanRequest, dayCount: number, startedAt: number): Promise<Gathered> {
   const interests = [...new Set([...req.interests, ...(req.overrides?.extraInterests ?? [])])];
   const level: BudgetLevel | undefined = req.overrides?.budgetLevel;
-  const [places0, budget] = await Promise.all([
-    placesAgent(deps, { city: req.trip.destination_city, country: req.trip.destination_country, interests }),
-    Promise.resolve(budgetAgent(req.trip.budget_preference, req.userBudgets, dayCount, level)),
-  ]);
-  let places = places0;
-  if (places.center && places.places.length < MIN_PLACES && deps.now() - startedAt < RETRY_ONLY_BEFORE_MS) {
+  const budget = budgetAgent(req.trip.budget_preference, req.userBudgets, dayCount, level);
+  // Mekan kaynagi: 1) telefonun OSM'den aldigi liste, 2) kayitli planin dogrulanmis listesi, 3) sunucunun kendi aramasi.
+  const fromPhone = req.osm ? await placesFromOsm(deps, { center: req.osm.center, elements: req.osm.elements, interests }) : null;
+  const savedRef = req.saved?.reference_places;
+  let places: PlacesResult;
+  if (fromPhone && fromPhone.places.length > 0) {
+    deps.trace.decide(`D2: Mekanlar telefondan geldi (${fromPhone.places.length}); sunucu aramasi atlandi.`);
+    places = fromPhone;
+  } else if (Array.isArray(savedRef) && savedRef.length > 0 && req.saved?.center) {
+    deps.trace.decide(`D2: Kayitli planin ${savedRef.length} dogrulanmis mekani yeniden kullanildi.`);
+    places = { places: savedRef, source: "saved", center: req.saved.center, radiusM: 7000, interestsUsed: interests };
+  } else {
+    places = await placesAgent(deps, { city: req.trip.destination_city, country: req.trip.destination_country, interests });
+    if (!places.center && fromPhone) places = { ...places, center: fromPhone.center };
+  }
+  const serverSearched = places.source === "openstreetmap" || places.source === "none";
+  if (serverSearched && places.center && places.places.length < MIN_PLACES && deps.now() - startedAt < RETRY_ONLY_BEFORE_MS) {
     deps.trace.decide(`D2: ${places.places.length} mekan (< ${MIN_PLACES}); Places Agent genis yaricapla yeniden calistirildi.`);
     const wide = await placesAgent(deps, {
       city: req.trip.destination_city,
@@ -258,6 +269,7 @@ async function runFullPlan(deps: Deps, req: PlanRequest, startedAt: number): Pro
       unplaced,
       center: g.places.center,
       unverified: current.validation.unverified,
+      reference_places: verified,
     },
     warnings,
     summary: summaryOf(deps, g, {
@@ -377,6 +389,7 @@ async function runDay(deps: Deps, req: PlanRequest, startedAt: number): Promise<
     unplaced: [...(saved.unplaced ?? []).filter((p) => p.day !== dayNo), ...newUnplaced],
     center,
     unverified: current.validation.unverified,
+    reference_places: verified.length > 0 ? verified : (saved.reference_places ?? []),
   };
   return {
     text: renderText({ overview: planJson.overview, days }),
