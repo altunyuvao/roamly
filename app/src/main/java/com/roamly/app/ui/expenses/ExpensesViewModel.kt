@@ -76,7 +76,7 @@ class ExpensesViewModel @Inject constructor(
         _uiState.update { it.copy(suggestFor = budget.category, suggestLoading = true, suggestText = null, suggestError = null) }
         viewModelScope.launch {
             assistantRepository.reply(listOf(ChatTurn(true, prompt)), tripId).fold(
-                onSuccess = { t -> _uiState.update { it.copy(suggestLoading = false, suggestText = t) } },
+                onSuccess = { t -> _uiState.update { it.copy(suggestLoading = false, suggestText = t.text) } },
                 onFailure = { e -> _uiState.update { it.copy(suggestLoading = false, suggestError = e.messageRes()) } },
             )
         }

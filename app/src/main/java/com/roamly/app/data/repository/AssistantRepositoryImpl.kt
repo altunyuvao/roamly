@@ -1,6 +1,8 @@
 package com.roamly.app.data.repository
 
+import com.roamly.app.domain.repository.AssistantReply
 import com.roamly.app.domain.repository.AssistantRepository
+import com.roamly.app.domain.repository.PlanProposal
 import com.roamly.app.domain.repository.ChatTurn
 import com.roamly.app.model.AiPlanError
 import com.roamly.app.model.AiPlanException
@@ -26,7 +28,7 @@ class AssistantRepositoryImpl @Inject constructor(
     private val client: SupabaseClient,
 ) : AssistantRepository {
 
-    override suspend fun reply(history: List<ChatTurn>, tripId: String?): Result<String> = try {
+    override suspend fun reply(history: List<ChatTurn>, tripId: String?): Result<AssistantReply> = try {
         val response = client.functions.invoke(
             function = FUNCTION_NAME,
             body = ChatRequest(
@@ -35,9 +37,18 @@ class AssistantRepositoryImpl @Inject constructor(
             ),
         )
         if (!response.status.isSuccess()) throw AiPlanException(response.status.value.toError())
-        val text = ResponseJson.decodeFromString<ChatResponse>(response.bodyAsText()).reply?.trim().orEmpty()
+        val body = ResponseJson.decodeFromString<ChatResponse>(response.bodyAsText())
+        val text = body.reply?.trim().orEmpty()
         if (text.isEmpty()) throw AiPlanException(AiPlanError.EmptyResponse)
-        Result.success(text)
+        val proposal = body.proposal?.let { p ->
+            val planJson = p.planJson?.toString()
+            if (body.tripId != null && planJson != null && !p.plan.isNullOrBlank()) {
+                PlanProposal(body.tripId, p.summary.orEmpty(), p.plan.trim(), planJson)
+            } else {
+                null
+            }
+        }
+        Result.success(AssistantReply(text, proposal))
     } catch (e: CancellationException) {
         throw e
     } catch (e: AiPlanException) {
@@ -69,4 +80,15 @@ private data class ChatRequest(
 )
 
 @Serializable
-private data class ChatResponse(val reply: String? = null)
+private data class ProposalDto(
+    val summary: String? = null,
+    val plan: String? = null,
+    @SerialName("plan_json") val planJson: kotlinx.serialization.json.JsonElement? = null,
+)
+
+@Serializable
+private data class ChatResponse(
+    val reply: String? = null,
+    @SerialName("trip_id") val tripId: String? = null,
+    val proposal: ProposalDto? = null,
+)

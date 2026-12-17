@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.roamly.app.R
+import com.roamly.app.domain.repository.AiPlanRepository
 import com.roamly.app.domain.repository.AssistantRepository
+import com.roamly.app.domain.repository.PlanProposal
 import com.roamly.app.domain.repository.ChatTurn
 import com.roamly.app.model.AiPlanError
 import com.roamly.app.model.AiPlanException
@@ -23,12 +25,16 @@ data class AssistantUiState(
     val messages: List<ChatTurn> = emptyList(),
     val input: String = "",
     val isSending: Boolean = false,
+    /** A prepared plan change waiting for the user's yes or no; the saved plan is untouched until then. */
+    val proposal: PlanProposal? = null,
+    val isApplying: Boolean = false,
     @param:StringRes val error: Int? = null,
 )
 
 @HiltViewModel
 class AssistantViewModel @Inject constructor(
     private val repository: AssistantRepository,
+    private val planRepository: AiPlanRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -49,11 +55,13 @@ class AssistantViewModel @Inject constructor(
         val text = state.input.trim()
         if (text.isEmpty() || state.isSending) return
         val history = state.messages + ChatTurn(fromUser = true, text = text)
-        _uiState.update { it.copy(messages = history, input = "", isSending = true, error = null) }
+        _uiState.update { it.copy(messages = history, input = "", isSending = true, proposal = null, error = null) }
         viewModelScope.launch {
             repository.reply(history, tripId).fold(
                 onSuccess = { reply ->
-                    _uiState.update { it.copy(messages = it.messages + ChatTurn(false, reply), isSending = false) }
+                    _uiState.update {
+                        it.copy(messages = it.messages + ChatTurn(false, reply.text), isSending = false, proposal = reply.proposal)
+                    }
                 },
                 onFailure = { e ->
                     // Give the text back so the user can simply try again.
@@ -70,10 +78,35 @@ class AssistantViewModel @Inject constructor(
         }
     }
 
+    /** The user accepted the proposal: only now is the saved plan replaced. */
+    fun applyProposal() {
+        val proposal = _uiState.value.proposal ?: return
+        if (_uiState.value.isApplying) return
+        _uiState.update { it.copy(isApplying = true) }
+        viewModelScope.launch {
+            planRepository.applyPlan(proposal.tripId, proposal.planText, proposal.planJson).fold(
+                onSuccess = {
+                    _uiState.update {
+                        it.copy(
+                            isApplying = false,
+                            proposal = null,
+                            messages = it.messages + ChatTurn(false, APPLIED_MARKER),
+                        )
+                    }
+                },
+                onFailure = { e -> _uiState.update { it.copy(isApplying = false, error = e.messageRes()) } },
+            )
+        }
+    }
+
+    fun dismissProposal() = _uiState.update { it.copy(proposal = null) }
+
     fun onErrorShown() = _uiState.update { it.copy(error = null) }
 
     private companion object {
         const val MAX_LENGTH = 800
+        /** Replaced by a localized sentence when shown; keeps the ViewModel free of Android resources. */
+        const val APPLIED_MARKER = "__plan_applied__"
     }
 }
 

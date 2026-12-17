@@ -5,12 +5,18 @@
 // kayitli plani bilir; hava durumu Open-Meteo'dan gelir. Yanit: { reply, trip_id | null }
 //
 // Asistan fiyat, acilis saati veya etkinlik uydurmaz; kesin bilmedigi seyi soyler.
+//
+// Multi-agent entegrasyonu: kullanici plani degistirmek isterse (butceyi azalt, bu gunu degistir, daha fazla
+// doga ekle, su mekan yerine baska yer, yagmur alternatifi) Assistant Agent bunu bir "action"a cevirir ve
+// Orchestrator ilgili ajanlari calistirir. Sonuc { proposal } olarak doner ve HICBIR SEY KAYDEDILMEZ;
+// uygulama kullanici onaylarsa kaydeder. Yanit: { reply, trip_id | null, proposal? }
 
 import { withSupabase } from "npm:@supabase/server@1";
+import { ACTION_RULES, assistantAgent, proposeChange } from "../_shared/agents/assistant.ts";
+import { GeminiError } from "../_shared/agents/deps.ts";
+import { createDeps, loadUserBudgets } from "../_shared/agents/runtime.ts";
+import type { SavedPlan, TripInfo } from "../_shared/agents/types.ts";
 
-const GEMINI_MODEL = "gemini-3.1-flash-lite";
-const GEMINI_URL =
-  `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 const MAX_MESSAGES = 16;
 const MAX_TEXT = 1500;
 
@@ -120,10 +126,12 @@ export default {
       }
     }
 
+    let saved: SavedPlan | null = null;
     let context = "Kullanıcının henüz kayıtlı bir seyahati yok; genel seyahat soruları yanıtla.";
     if (trip) {
       const { data: planRow } = await ctx.supabase.from("trip_plans").select("plan_json").eq("trip_id", trip.id)
         .maybeSingle();
+      saved = (planRow?.plan_json ?? null) as SavedPlan | null;
       const days = (planRow?.plan_json?.days ?? []) as PlanDay[];
       const { data: bRows } = await ctx.supabase.from("trip_budgets").select("category, currency, amount").eq("trip_id", trip.id);
       const { data: eRows } = await ctx.supabase.from("trip_expenses").select("category, currency, amount").eq("trip_id", trip.id);
@@ -153,43 +161,39 @@ ${budgetText || "(Bütçe belirlenmemiş.)"}`;
     const system = `Sen Roamly uygulamasının Türkçe seyahat asistanısın. Samimi ("sen" dili), kısa ve net yaz.
 - Gezi planı, rota, yeme-içme, ulaşım, bütçe tasarrufu, yağmur/kötü hava alternatifi gibi konularda yardım et.
 - Kesin fiyat, açılış saati, bilet ücreti veya etkinlik tarihi UYDURMA; bilmiyorsan açıkça söyle ve gitmeden önce kontrol etmesini öner.
-- Plandaki günleri değiştirmek isterse, planı sohbetten değiştiremeyeceğini; planı gördüğü ekranda ilgili günün altındaki "Bu günü yeniden oluştur" düğmesini kullanabileceğini söyle, ama istersen alternatif önerileri sohbette yaz.
+- Planı değiştirmek istenirse değişiklik kullanıcının onayıyla uygulanır; aşağıdaki kurallara göre action doldur.
 - Yağmur/hava sorularında aşağıdaki tahmini kullan.
 - Yemek, alışveriş gibi önerilerde kullanıcının bütçesini ve kalan tutarı dikkate al; bütçe aşılıyorsa nazikçe uyar.
 - Yanıtı sade metin olarak yaz; markdown başlığı kullanma, gerekirse "•" ile kısa liste yap.
+${ACTION_RULES}
 
 ${context}`;
 
-    const contents = messages.map((m) => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.text }],
-    }));
-
     try {
-      const res = await fetch(GEMINI_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents,
-          generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
-        }),
-        signal: AbortSignal.timeout(40_000),
-      });
-      if (!res.ok) {
-        console.error("Gemini HTTP status:", res.status);
+      const deps = createDeps(apiKey);
+      const result = await assistantAgent(deps, { system, messages });
+      if (!result) return json({ error: "Yapay zekâ servisine ulaşılamadı." }, 502);
+
+      let reply = result.reply;
+      let proposal = null;
+      if (result.action.type !== "none" && trip) {
+        const userBudgets = await loadUserBudgets(ctx.supabase, trip.id);
+        const { data: interestRows } = await ctx.supabase.from("user_interests").select("interest_key");
+        const interests = (interestRows ?? []).map((r: { interest_key: string }) => r.interest_key);
+        proposal = await proposeChange(deps, result.action, { trip: trip as TripInfo, interests, userBudgets, saved });
+        reply = proposal
+          ? `${reply}\n\n${proposal.summary} Aşağıdan inceleyip uygulayabilir ya da vazgeçebilirsin; sen onaylamadan planın değişmeyecek.`
+          : `${reply}\n\nBu değişikliği şu an hazırlayamadım. Planın hazır olduğundan emin ol ve hangi günü istediğini yaz.`;
+      }
+      return json({ reply, trip_id: trip?.id ?? null, ...(proposal ? { proposal } : {}) });
+    } catch (error) {
+      if (error instanceof GeminiError) {
         return json(
-          { error: res.status === 429 ? "Yapay zekâ kullanım kotasına ulaşıldı." : "Yapay zekâ servisine ulaşılamadı." },
-          res.status === 429 ? 429 : 502,
+          { error: error.status === 429 ? "Yapay zekâ kullanım kotasına ulaşıldı." : "Yapay zekâ servisine ulaşılamadı." },
+          error.status === 429 ? 429 : 502,
         );
       }
-      const result = await res.json();
-      const reply = result.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("\n")
-        .trim();
-      if (!reply) return json({ error: "Yapay zekâ servisine ulaşılamadı." }, 502);
-      return json({ reply, trip_id: trip?.id ?? null });
-    } catch (error) {
-      console.error("Assistant error:", error instanceof Error ? error.message : error);
+      console.error("Assistant error:", error instanceof Error ? error.name : "unknown");
       return json({ error: "İstek tamamlanamadı. Tekrar deneyin." }, 502);
     }
   }),

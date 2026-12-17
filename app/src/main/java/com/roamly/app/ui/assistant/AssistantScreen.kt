@@ -75,8 +75,8 @@ fun AssistantScreen(
             snackbarHostState.showSnackbar(errorText)
         }
     }
-    LaunchedEffect(uiState.messages.size, uiState.isSending) {
-        val count = uiState.messages.size + (if (uiState.isSending) 1 else 0)
+    LaunchedEffect(uiState.messages.size, uiState.isSending, uiState.proposal) {
+        val count = uiState.messages.size + (if (uiState.isSending) 1 else 0) + (if (uiState.proposal != null) 1 else 0)
         if (count > 0) listState.animateScrollToItem(count - 1)
     }
 
@@ -121,6 +121,16 @@ fun AssistantScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(uiState.messages.size) { index -> Bubble(uiState.messages[index]) }
+                    uiState.proposal?.let { p ->
+                        item {
+                            ProposalCard(
+                                summary = p.summary,
+                                isApplying = uiState.isApplying,
+                                onApply = viewModel::applyProposal,
+                                onDismiss = viewModel::dismissProposal,
+                            )
+                        }
+                    }
                     if (uiState.isSending) item { Typing() }
                 }
             }
@@ -192,7 +202,47 @@ private fun Bubble(turn: ChatTurn) {
             ),
             modifier = Modifier.widthIn(max = 320.dp),
         ) {
-            Text(turn.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+            Text(
+                if (turn.text == "__plan_applied__") stringResource(R.string.assistant_applied) else turn.text,
+                style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+/** A prepared plan change: nothing is saved until the user taps Apply. */
+@Composable
+private fun ProposalCard(summary: String, isApplying: Boolean, onApply: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.Card(
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.assistant_proposal_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            if (summary.isNotBlank()) {
+                Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+            }
+            Text(
+                stringResource(R.string.assistant_proposal_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Button(onClick = onApply, enabled = !isApplying) {
+                    if (isApplying) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    } else {
+                        Text(stringResource(R.string.assistant_apply))
+                    }
+                }
+                androidx.compose.material3.TextButton(onClick = onDismiss, enabled = !isApplying) {
+                    Text(stringResource(R.string.assistant_dismiss))
+                }
+            }
         }
     }
 }

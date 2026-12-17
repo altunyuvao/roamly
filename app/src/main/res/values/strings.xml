@@ -349,4 +349,9 @@
     <string name="chat_send_message">Mesaj gönder</string>
     <string name="chat_you">Sen:</string>
     <string name="chat_empty">%1$s ile henüz yazışmadınız. İlk mesajı sen yaz!</string>
+    <string name="assistant_proposal_title">Önerilen değişiklik</string>
+    <string name="assistant_proposal_note">Onaylamazsan planın aynen kalır.</string>
+    <string name="assistant_apply">Uygula</string>
+    <string name="assistant_dismiss">Vazgeç</string>
+    <string name="assistant_applied">Tamam, planını güncelledim. Plan ekranını açınca yeni halini görürsün.</string>
 </resources>

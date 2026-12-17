@@ -14,3 +14,6 @@
 secrets.properties
 *.jks
 *.keystore
+
+# Uretilen tek dosyalik fonksiyon paketleri
+supabase/dist/

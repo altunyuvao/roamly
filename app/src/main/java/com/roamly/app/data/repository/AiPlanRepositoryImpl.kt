@@ -100,6 +100,21 @@ class AiPlanRepositoryImpl @Inject constructor(
         savePlan(result)
     }
 
+    override suspend fun applyPlan(tripId: String, text: String, json: String): Result<Unit> = try {
+        val element = ResponseJson.parseToJsonElement(json)
+        postgrest.from(PLANS_TABLE).upsert(
+            PlanRowDto(tripId = tripId, planText = text, planJson = element, updatedAt = Instant.now().toString()),
+        )
+        cache[tripId] = AiTripPlan(tripId = tripId, text = text, json = json)
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IOException) {
+        Result.failure(AiPlanException(AiPlanError.Network, e))
+    } catch (e: Exception) {
+        Result.failure(AiPlanException(AiPlanError.Unknown, e))
+    }
+
     override suspend fun generatePlan(tripId: String): Result<AiTripPlan> = invokePlan(tripId, GeneratePlanRequest(tripId))
 
     override suspend fun regenerateDay(tripId: String, day: Int, instruction: String): Result<AiTripPlan> =

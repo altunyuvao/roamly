@@ -29,4 +29,7 @@ interface AiPlanRepository {
      * the lookup is done only once. [places] are (name, category, lat, lon, day).
      */
     suspend fun savePlacesIntoPlan(tripId: String, places: List<com.roamly.app.model.FoundPlace>)
+
+    /** Saves a plan the user accepted (for example an assistant proposal) as the trip's current plan. */
+    suspend fun applyPlan(tripId: String, text: String, json: String): Result<Unit>
 }
