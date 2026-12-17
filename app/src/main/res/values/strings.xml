@@ -342,4 +342,11 @@
     <string name="budget_suggest_loading">Öneriler hazırlanıyor…</string>
     <string name="plan_spent_here">Harcadım</string>
     <string name="plan_spent_added">Harcama eklendi.</string>
+    <string name="conversations_title">Mesajlar</string>
+    <string name="conversations_empty">Henüz mesajın yok. Yol arkadaşı ekranında biriyle eşleşince ona buradan yazabilirsin.</string>
+    <string name="chat_hint">Mesaj yaz…</string>
+    <string name="chat_send">Gönder</string>
+    <string name="chat_send_message">Mesaj gönder</string>
+    <string name="chat_you">Sen:</string>
+    <string name="chat_empty">%1$s ile henüz yazışmadınız. İlk mesajı sen yaz!</string>
 </resources>

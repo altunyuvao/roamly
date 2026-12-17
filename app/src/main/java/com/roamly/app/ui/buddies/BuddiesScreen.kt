@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +49,8 @@ private val DayFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM
 @Composable
 fun BuddiesScreen(
     onBack: () -> Unit,
+    onOpenChat: (String, String) -> Unit,
+    onOpenConversations: () -> Unit,
     viewModel: BuddiesViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -57,6 +61,11 @@ fun BuddiesScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenConversations) {
+                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = stringResource(R.string.conversations_title))
                     }
                 },
             )
@@ -110,14 +119,7 @@ fun BuddiesScreen(
                                 )
                             }
                         } else {
-                            items(uiState.buddies, key = { it.userId }) { BuddyCard(it) }
-                            item {
-                                Text(
-                                    stringResource(R.string.buddies_messaging_soon),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            items(uiState.buddies, key = { it.userId }) { BuddyCard(it, onMessage = { onOpenChat(it.userId, it.displayName) }) }
                         }
                     }
                 }
@@ -150,7 +152,7 @@ private fun OptInCard(city: String, checked: Boolean, enabled: Boolean, onChange
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BuddyCard(buddy: TripBuddy) {
+private fun BuddyCard(buddy: TripBuddy, onMessage: () -> Unit) {
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(buddy.displayName, style = MaterialTheme.typography.titleLarge)
@@ -183,6 +185,11 @@ private fun BuddyCard(buddy: TripBuddy) {
                         AssistChip(onClick = {}, label = { Text(stringResource(interest.labelRes())) })
                     }
                 }
+            }
+            Button(onClick = onMessage, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.chat_send_message))
             }
         }
     }

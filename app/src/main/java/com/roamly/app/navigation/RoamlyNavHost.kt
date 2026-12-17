@@ -93,6 +93,8 @@ fun RoamlyNavHost(
                 current.hasRoute<RoamlyRoute.EventsList>() ||
                 current.hasRoute<RoamlyRoute.Expenses>() ||
                 current.hasRoute<RoamlyRoute.Buddies>() ||
+                current.hasRoute<RoamlyRoute.Conversations>() ||
+                current.hasRoute<RoamlyRoute.Chat>() ||
                 current.hasRoute<RoamlyRoute.Assistant>() ||
                 current.hasRoute<RoamlyRoute.Settings>()
             )
@@ -219,7 +221,20 @@ fun RoamlyNavHost(
                 )
             }
             composable<RoamlyRoute.Buddies> {
-                com.roamly.app.ui.buddies.BuddiesScreen(onBack = navController::popBackStack)
+                com.roamly.app.ui.buddies.BuddiesScreen(
+                    onBack = navController::popBackStack,
+                    onOpenChat = { id, name -> navController.navigate(RoamlyRoute.Chat(id, name)) },
+                    onOpenConversations = { navController.navigate(RoamlyRoute.Conversations) },
+                )
+            }
+            composable<RoamlyRoute.Conversations> {
+                com.roamly.app.ui.chat.ConversationsScreen(
+                    onBack = navController::popBackStack,
+                    onOpenChat = { id, name -> navController.navigate(RoamlyRoute.Chat(id, name)) },
+                )
+            }
+            composable<RoamlyRoute.Chat> {
+                com.roamly.app.ui.chat.ChatScreen(onBack = navController::popBackStack)
             }
             composable<RoamlyRoute.Expenses> {
                 com.roamly.app.ui.expenses.ExpensesScreen(onBack = navController::popBackStack)
