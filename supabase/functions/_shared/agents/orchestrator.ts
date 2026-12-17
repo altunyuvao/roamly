@@ -107,7 +107,7 @@ async function gather(deps: Deps, req: PlanRequest, dayCount: number, startedAt:
     if (!places.center && fromPhone) places = { ...places, center: fromPhone.center };
   }
   const serverSearched = places.source === "openstreetmap" || places.source === "none";
-  if (serverSearched && places.center && places.places.length < MIN_PLACES && deps.now() - startedAt < RETRY_ONLY_BEFORE_MS) {
+  if (serverSearched && !places.overpassFailed && places.center && places.places.length < MIN_PLACES && deps.now() - startedAt < RETRY_ONLY_BEFORE_MS) {
     deps.trace.decide(`D2: ${places.places.length} mekan (< ${MIN_PLACES}); Places Agent genis yaricapla yeniden calistirildi.`);
     const wide = await placesAgent(deps, {
       city: req.trip.destination_city,

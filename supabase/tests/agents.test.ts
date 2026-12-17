@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { createGemini, createTrace } from "../functions/_shared/agents/deps.ts";
 import { findVerified, normalizeName } from "../functions/_shared/agents/names.ts";
 import { budgetAgent, reviewBudget } from "../functions/_shared/agents/budget.ts";
-import { buildOverpassQuery, placesQuery, sanitizeOsm, selectPlaces } from "../functions/_shared/agents/places.ts";
+import { buildOverpassQuery, placesAgent, placesQuery, sanitizeOsm, selectPlaces, wikiCategory } from "../functions/_shared/agents/places.ts";
 import { validatorAgent } from "../functions/_shared/agents/validator.ts";
 import { OrchestratorError, orchestrate } from "../functions/_shared/agents/orchestrator.ts";
 import {
@@ -500,4 +500,50 @@ test("placesQuery: sehir merkezini ve normal/genis sorguyu dondurur (Gemini kull
   assert.deepEqual(q!.center, CENTER);
   assert.ok(q!.query.includes("around:7000") && q!.wide_query.includes("around:14000"));
   assert.equal(gemini.calls, 0);
+});
+
+// ------------------------------------------------------------------ Vikipedi yedegi
+
+const WIKI_PAGES = [
+  { pageid: 1, title: "Colosseum", description: "Ancient Roman amphitheatre in Rome", coordinates: [{ lat: CENTER.lat + 0.01, lon: CENTER.lon + 0.01 }], pageviews: { a: 900, b: 100 } },
+  { pageid: 2, title: "Trevi Fountain", description: "Fountain in Rome, Italy", coordinates: [{ lat: CENTER.lat + 0.02, lon: CENTER.lon }], pageviews: { a: 500 } },
+  { pageid: 3, title: "Galleria Borghese", description: "Art gallery in Rome, Italy", coordinates: [{ lat: CENTER.lat, lon: CENTER.lon + 0.02 }], pageviews: { a: 300 } },
+  { pageid: 4, title: "Embassy of the United States, Rome", description: "Diplomatic mission of the United States", coordinates: [{ lat: CENTER.lat, lon: CENTER.lon }], pageviews: { a: 9999 } },
+  { pageid: 5, title: "Ecstasy of Saint Teresa", description: "Sculpture by Gian Lorenzo Bernini", coordinates: [{ lat: CENTER.lat, lon: CENTER.lon }], pageviews: { a: 9999 } },
+  { pageid: 6, title: "Roma Termini railway station", description: "Railway station in Rome, Italy", coordinates: [{ lat: CENTER.lat, lon: CENTER.lon }] },
+  { pageid: 7, title: "Villa Borghese (Rome)", description: "Public park in Rome, Italy", coordinates: [{ lat: CENTER.lat - 0.01, lon: CENTER.lon }], pageviews: { a: 200 } },
+  { pageid: 8, title: "Konumsuz Yer", description: "Church in Rome", pageviews: { a: 1 } },
+];
+
+test("wikiCategory: gezilecek yerleri ayirir, buyukelcilik/istasyon/heykel gibi gurultuyu eler", () => {
+  assert.equal(wikiCategory("Ancient Roman amphitheatre in Rome"), "tarihi yer");
+  assert.equal(wikiCategory("Art gallery in Rome, Italy"), "müze");
+  assert.equal(wikiCategory("Fountain in Rome, Italy"), "gezilecek yer");
+  assert.equal(wikiCategory("Public park in Rome, Italy"), "park");
+  assert.equal(wikiCategory("Diplomatic mission of the United States"), null);
+  assert.equal(wikiCategory("Sculpture by Gian Lorenzo Bernini"), null);
+  assert.equal(wikiCategory("Railway station in Rome, Italy"), null);
+  assert.equal(wikiCategory(""), null);
+});
+
+test("OpenStreetMap tamamen cevap vermezse Vikipedi yedegi gercek mekanlari getirir; genis arama tekrarlanmaz", async () => {
+  const { deps, fetchState, trace } = makeDeps({ overpassDown: true, wiki: WIKI_PAGES }, [CLEAN_PLAN]);
+  const result = await orchestrate(deps, baseRequest());
+  // Her Overpass sunucusu bir kez denenir; "genis arama" bos yere tekrarlanmaz.
+  assert.equal(fetchState.overpassCalls, 2);
+  assert.ok(!trace.decisions.some((d) => d.startsWith("D2: 0")));
+  const pj = result.planJson as Record<string, any>;
+  const names = pj.reference_places.map((p: any) => p.name);
+  assert.deepEqual(names.sort(), ["Colosseum", "Galleria Borghese", "Trevi Fountain", "Villa Borghese"].sort());
+  assert.ok(pj.reference_places.every((p: any) => typeof p.lat === "number" && typeof p.lon === "number"));
+});
+
+test("Vikipedi yedegi: OSM yeterli mekan verdiyse hic cagrilmaz; az verdiyse eksigi tamamlar", async () => {
+  const enough = makeDeps({ wiki: WIKI_PAGES }, []);
+  await placesAgent(enough.deps, { city: "Paris", country: "France", interests: [] });
+  assert.ok(!enough.fetchLog.some((u) => u.includes("wikipedia.org")));
+  const few = makeDeps({ osm: osm([{ name: "Tour Eiffel", tags: { tourism: "attraction" } }]), wiki: WIKI_PAGES }, []);
+  const r = await placesAgent(few.deps, { city: "Paris", country: "France", interests: [] });
+  assert.equal(r.source, "openstreetmap");
+  assert.ok(r.places.some((p) => p.name === "Tour Eiffel") && r.places.some((p) => p.name === "Colosseum"));
 });

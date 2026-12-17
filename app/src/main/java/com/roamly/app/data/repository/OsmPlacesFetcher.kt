@@ -56,6 +56,6 @@ class OsmPlacesFetcher @Inject constructor() {
     }
 
     private companion object {
-        const val TIMEOUT_MS = 20_000
+        const val TIMEOUT_MS = 8_000
     }
 }

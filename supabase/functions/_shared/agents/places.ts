@@ -9,6 +9,7 @@
 
 import type { Deps } from "./deps.ts";
 import { traced } from "./deps.ts";
+import { normalizeName } from "./names.ts";
 import type { FeeInfo, LatLon, OsmElement, PlacesResult, VerifiedPlace } from "./types.ts";
 
 const USER_AGENT = "Roamly-App/1.0";
@@ -17,6 +18,7 @@ const OVERPASS_ENDPOINTS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",
 ];
+const OVERPASS_TIMEOUT_MS = 7_000;
 
 /** Ilgi alani -> ek Overpass kosullari ({a} yaricap, {lat},{lon} konumla doldurulur). */
 const INTEREST_CLAUSES: Record<string, string[]> = {
@@ -91,20 +93,21 @@ export async function geocodeCity(deps: Deps, city: string, country: string): Pr
     : null;
 }
 
-async function overpass(deps: Deps, query: string): Promise<OsmElement[]> {
+/** Elemen listesi; hicbir sunucu cevap vermezse null (bos liste "cevap verdi ama sonuc yok" demektir). */
+async function overpass(deps: Deps, query: string): Promise<OsmElement[] | null> {
   for (const endpoint of OVERPASS_ENDPOINTS) {
     try {
       const data = await fetchJson(deps, endpoint, {
         method: "POST",
         headers: { "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
         body: `data=${encodeURIComponent(query)}`,
-      }, 11_000) as { elements?: OsmElement[] };
+      }, OVERPASS_TIMEOUT_MS) as { elements?: OsmElement[] };
       if (Array.isArray(data.elements)) return data.elements;
     } catch {
       // Sonraki sunucuyu dene.
     }
   }
-  return [];
+  return null;
 }
 
 const LIMITS: Record<string, number> = {
@@ -171,16 +174,21 @@ export async function placesAgent(
         center = await geocodeCity(deps, input.city, input.country);
         if (!center) return empty(null);
         const elements = await overpass(deps, buildOverpassQuery(center.lat, center.lon, interestsUsed, radiusScale));
-        const places = selectPlaces(elements);
+        const osmPlaces = selectPlaces(elements ?? []);
+        // OpenStreetMap'in genel sunuculari sik sik dolu olur: yetersizse Vikipedi'nin konumlu maddeleriyle tamamlanir.
+        const wiki = osmPlaces.length < ENOUGH_PLACES ? await wikipediaPlaces(deps, center, radiusScale, input.city) : [];
+        const seen = new Set(osmPlaces.map((p) => normalizeName(p.name)));
+        const places = [...osmPlaces, ...wiki.filter((p) => !seen.has(normalizeName(p.name)))];
         return {
           places,
-          source: places.length > 0 ? "openstreetmap" : "none",
+          source: osmPlaces.length > 0 ? "openstreetmap" : wiki.length > 0 ? "wikipedia" : "none",
           center,
           radiusM: Math.round(7000 * radiusScale),
           interestsUsed,
+          overpassFailed: elements === null,
         } as PlacesResult;
       },
-      (r) => `${r.places.length} mekan, merkez ${r.center ? "var" : "yok"}`,
+      (r) => `${r.places.length} mekan (${r.source}${r.overpassFailed ? ", OSM cevap vermedi" : ""}), merkez ${r.center ? "var" : "yok"}`,
     );
   } catch {
     return empty(center);
@@ -258,4 +266,94 @@ export async function placesQuery(
     query: buildOverpassQuery(center.lat, center.lon, input.interests, 1),
     wide_query: buildOverpassQuery(center.lat, center.lon, input.interests, 2),
   };
+}
+
+// ---------------------------------------------------------------- Vikipedi yedegi
+
+const ENOUGH_PLACES = 8;
+
+/** Gezilecek yer olmayan maddeleri (buyukelcilik, istasyon, heykel, otel...) eler. */
+const WIKI_NOISE =
+  /\b(embassy|consulate|metro|railway|station|hotel|bank|court|ministry|university|school|college|hospital|brand|company|sculpture|painting|statue|album|film|battle|siege|department|district|neighbourhood|street|road|avenue|stadium|airport|prison|barracks|headquarters|seminary|institute|parliament|politician|footballer|attack|bombing|propaganda|religious order|order of|diplomatic|diocese|archdiocese|assassination|attempted|bell|society|organi[sz]ation|government|sovereign|massacre|uprising|treaty|incident|disaster|accident|bombing)\b/;
+
+export function wikiCategory(description: string, title = ""): string | null {
+  // Bircok maddenin kisa aciklamasi yoktur (ornegin camiler); o zaman basliga bakilir.
+  const d = `${description} ${title}`.toLowerCase().trim();
+  if (!d || WIKI_NOISE.test(d)) return null;
+  if (/museum|gallery/.test(d)) return "müze";
+  if (/\b(park|gardens?|botanical)\b/.test(d)) return "park";
+  if (/\bbeach\b/.test(d)) return "plaj";
+  if (/viewpoint|lookout|observation|\bhill\b|mountain|\bpeak\b/.test(d)) return "manzara";
+  if (/church|basilica|cathedral|mosque|synagogue|temple|monastery|abbey|palace|castle|fortress|\bfort\b|ruins|ancient|amphitheat|monument|memorial|\barch\b|tomb|aqueduct|\bgate\b|column|obelisk|\bwall\b|mausoleum|catacomb|forum|\bvilla\b|medieval|historic|baths?\b/.test(d)) {
+    return "tarihi yer";
+  }
+  if (/fountain|square|piazza|plaza|bridge|tower|market|landmark|theat|opera house|attraction|tourist/.test(d)) return "gezilecek yer";
+  return null;
+}
+
+/** "Santa Maria della Vittoria, Rome" / "Pont Neuf (Paris)" -> sade ad (sondaki sehir eki atilir). */
+function wikiName(title: string, _city: string): string {
+  return title
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .replace(/,\s*[\p{L}.' -]{2,30}$/u, "")
+    .trim();
+}
+
+type WikiPage = {
+  pageid: number;
+  title: string;
+  description?: string;
+  coordinates?: { lat: number; lon: number }[];
+  pageviews?: Record<string, number | null>;
+};
+
+/**
+ * Yedek mekan kaynagi: Vikipedi'nin konumlu maddeleri. Koordinatlar maddenin kendi kaydindan gelir (uydurma yok);
+ * siralama son 30 gunun goruntulenme sayisina gore. Merkez ve etrafindaki 3 noktadan aranir (Vikipedi'ye nazik davranmak icin az sayida istek) (tek arama yalnizca
+ * en yakin maddeleri getirir).
+ */
+export async function wikipediaPlaces(deps: Deps, center: LatLon, radiusScale = 1, city = ""): Promise<VerifiedPlace[]> {
+  const stepKm = 4 * radiusScale;
+  const dLat = stepKm / 111;
+  const dLon = stepKm / (111 * Math.max(0.2, Math.cos((center.lat * Math.PI) / 180)));
+  const points: LatLon[] = [center];
+  for (let i = 0; i < 3; i++) {
+    const a = (i * 2 * Math.PI) / 3;
+    points.push({ lat: center.lat + dLat * Math.sin(a), lon: center.lon + dLon * Math.cos(a) });
+  }
+  const radius = Math.min(10_000, Math.round(4_000 * radiusScale));
+  const results = await Promise.allSettled(points.map(async (p) => {
+    const url = "https://en.wikipedia.org/w/api.php?action=query&generator=geosearch&format=json&formatversion=2" +
+      `&ggscoord=${p.lat}%7C${p.lon}&ggsradius=${radius}&ggslimit=250&prop=description%7Ccoordinates%7Cpageviews` +
+      "&colimit=250&pvipdays=30";
+    const data = await fetchJson(deps, url, { headers: { "User-Agent": USER_AGENT } }, 6_000) as {
+      query?: { pages?: WikiPage[] };
+    };
+    return data.query?.pages ?? [];
+  }));
+  const pages = new Map<number, WikiPage>();
+  for (const r of results) if (r.status === "fulfilled") for (const pg of r.value) pages.set(pg.pageid, pg);
+
+  const buckets: Record<string, (VerifiedPlace & { views: number })[]> = {};
+  for (const pg of pages.values()) {
+    const category = wikiCategory(pg.description ?? "", pg.title);
+    const c = pg.coordinates?.[0];
+    if (!category || !c || !Number.isFinite(c.lat) || !Number.isFinite(c.lon)) continue;
+    const views = Object.values(pg.pageviews ?? {}).reduce<number>((a, v) => a + (v ?? 0), 0);
+    (buckets[category] ??= []).push({
+      name: wikiName(pg.title, city),
+      category,
+      lat: c.lat,
+      lon: c.lon,
+      fee: "unknown",
+      wellKnown: true,
+      views,
+    });
+  }
+  const out: VerifiedPlace[] = [];
+  for (const [category, list] of Object.entries(buckets)) {
+    list.sort((a, b) => b.views - a.views);
+    for (const { views: _v, ...place } of list.slice(0, LIMITS[category] ?? 5)) out.push(place);
+  }
+  return out;
 }

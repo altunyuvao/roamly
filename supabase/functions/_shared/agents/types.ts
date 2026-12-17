@@ -35,12 +35,14 @@ export type VerifiedPlace = {
 export type PlacesResult = {
   places: VerifiedPlace[];
   /** "openstreetmap": sunucu aradi; "client": telefon OSM'den alip gonderdi; "saved": kayitli plandan; "none": bulunamadi. */
-  source: "openstreetmap" | "client" | "saved" | "none";
+  source: "openstreetmap" | "wikipedia" | "client" | "saved" | "none";
   center: LatLon | null;
   /** Aramanin yaricapi (metre); Orchestrator seyrek sonucta genis arama ister. */
   radiusM: number;
   /** Hangi ilgi alanlari sorguya yansidi. */
   interestsUsed: string[];
+  /** OpenStreetMap hicbir sunucudan cevap vermedi (Orchestrator bos yere genis aramayi tekrarlamaz). */
+  overpassFailed?: boolean;
 };
 
 // ---- Planner ciktisi

@@ -34,6 +34,10 @@ export type FetchOpts = {
   /** Ilk Overpass cagrisi icin ayri liste (seyrek sonuc senaryosu). */
   osmFirst?: unknown[];
   photon?: "fail" | "empty" | { lat: number; lon: number };
+  /** Vikipedi konum aramasi sayfalari; verilmezse bos sonuc. */
+  wiki?: unknown[];
+  /** true: tum Overpass sunuculari hata verir (genel sunucular dolu). */
+  overpassDown?: boolean;
 };
 
 export function fakeFetch(opts: FetchOpts = {}) {
@@ -44,8 +48,13 @@ export function fakeFetch(opts: FetchOpts = {}) {
     if (url.includes("geocoding-api.open-meteo")) {
       return Response.json({ results: [{ latitude: CENTER.lat, longitude: CENTER.lon, country: "France" }] });
     }
+    if (url.includes("wikipedia.org")) {
+      log.push(url);
+      return Response.json({ query: { pages: opts.wiki ?? [] } });
+    }
     if (url.includes("overpass")) {
       state.overpassCalls++;
+      if (opts.overpassDown) return new Response("busy", { status: 502 });
       const elements = state.overpassCalls === 1 && opts.osmFirst ? opts.osmFirst : (opts.osm ?? DEFAULT_OSM);
       // Sorguyu da kaydet (yaricap / ilgi alani testleri icin).
       log.push(`QUERY:${decodeURIComponent(String(init?.body ?? ""))}`);
