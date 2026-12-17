@@ -1,5 +1,5 @@
 <resources>
-    <!-- Turkish is the default language; English is in values-en. -->
+    <!-- Roamly is Turkish-only: these default resources are the single source of UI text. -->
     <string name="app_name">Roamly</string>
     <string name="welcome_tagline">Seyahatlerini planla, etkinlikleri keşfet ve yol arkadaşını bul.</string>
     <string name="action_login">Giriş yap</string>
@@ -356,12 +356,11 @@
     <string name="assistant_applied">Tamam, planını güncelledim. Plan ekranını açınca yeni halini görürsün.</string>
     <string name="settings_section_interests">İlgi alanlarım</string>
     <string name="settings_interests_hint">Öneriler ve planlar bu ilgi alanlarına göre hazırlanır.</string>
-    <string name="settings_section_appearance">Görünüm ve dil</string>
+    <string name="settings_section_appearance">Görünüm</string>
     <string name="settings_theme">Tema</string>
     <string name="settings_theme_system">Sistem</string>
     <string name="settings_theme_light">Açık</string>
     <string name="settings_theme_dark">Koyu</string>
-    <string name="settings_language">Dil</string>
     <string name="map_search">Haritada ara</string>
     <string name="map_search_hint">Mekân ara…</string>
     <string name="map_search_on_map">Haritada ara: \"%1$s\"</string>

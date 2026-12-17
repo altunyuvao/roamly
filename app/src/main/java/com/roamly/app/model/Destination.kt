@@ -1,7 +1,5 @@
 package com.roamly.app.model
 
-import com.roamly.app.util.AppLanguage
-import com.roamly.app.util.currentLanguage
 
 /**
  * A suggested destination. [wikiTitle] is the English Wikipedia article used to find a photo;
@@ -22,9 +20,9 @@ data class Destination(
     val countryWiki: String = countryEn,
 )
 
-fun Destination.cityName(): String = if (currentLanguage == AppLanguage.English) cityEn else city
-fun Destination.countryName(): String = if (currentLanguage == AppLanguage.English) countryEn else country
-fun Destination.highlightText(): String = if (currentLanguage == AppLanguage.English) highlightEn else highlight
+fun Destination.cityName(): String = city
+fun Destination.countryName(): String = country
+fun Destination.highlightText(): String = highlight
 
 /** A city found by the search box. */
 data class PlaceSuggestion(

@@ -60,8 +60,6 @@ import com.roamly.app.model.Destination
 import com.roamly.app.model.cityName
 import com.roamly.app.model.countryName
 import com.roamly.app.model.highlightText
-import com.roamly.app.util.AppLanguage
-import com.roamly.app.util.currentLanguage
 import com.roamly.app.model.PlaceSuggestion
 import com.roamly.app.ui.components.MainTab
 import com.roamly.app.ui.components.RoamlyBottomBar
@@ -337,7 +335,7 @@ private fun UpcomingTripCard(trip: com.roamly.app.model.Trip, onClick: () -> Uni
 
 @Composable
 private fun CountryCardItem(country: CountryCard, selected: Boolean, onClick: () -> Unit) {
-    val name = if (currentLanguage == AppLanguage.English) country.nameEn else country.name
+    val name = country.name
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(22.dp),

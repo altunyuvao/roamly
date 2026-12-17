@@ -6,7 +6,6 @@ import com.roamly.app.data.AppSettings
 import com.roamly.app.data.ThemeMode
 import com.roamly.app.domain.repository.InterestsRepository
 import com.roamly.app.model.Interest
-import com.roamly.app.util.AppLanguage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +23,6 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     val themeMode: StateFlow<ThemeMode> = settings.themeMode
-    val language: StateFlow<AppLanguage> = settings.language
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -40,6 +38,4 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setThemeMode(mode: ThemeMode) = settings.setThemeMode(mode)
-
-    fun setLanguage(language: AppLanguage) = settings.setLanguage(language)
 }

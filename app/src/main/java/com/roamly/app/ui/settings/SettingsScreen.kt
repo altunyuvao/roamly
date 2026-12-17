@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,14 +38,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.roamly.app.data.ThemeMode
 import com.roamly.app.ui.profile.icon
 import com.roamly.app.ui.profile.labelRes
-import com.roamly.app.util.AppLanguage
 import com.roamly.app.model.Interest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,8 +68,6 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val themeMode by viewModel.themeMode.collectAsState()
-    val language by viewModel.language.collectAsState()
-    val context = LocalContext.current
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.reloadInterests() }
     var confirmLogout by remember { mutableStateOf(false) }
 
@@ -116,26 +111,6 @@ fun SettingsScreen(
                                 selected = themeMode == mode,
                                 onClick = { viewModel.setThemeMode(mode) },
                                 label = { Text(stringResource(label)) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.size(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Filled.Language, null, tint = MaterialTheme.colorScheme.primary)
-                        Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium)
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(AppLanguage.Turkish to "Türkçe", AppLanguage.English to "English").forEach { (lang, label) ->
-                            FilterChip(
-                                selected = language == lang,
-                                onClick = {
-                                    if (language != lang) {
-                                        viewModel.setLanguage(lang)
-                                        // Recreate so every screen reads its strings again in the new language.
-                                        (context as? android.app.Activity)?.recreate()
-                                    }
-                                },
-                                label = { Text(label) },
                             )
                         }
                     }

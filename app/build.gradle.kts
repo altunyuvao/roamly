@@ -55,9 +55,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // Roamly ships Turkish (default) and English; drop other languages' library translations from the APK.
+    // Roamly is Turkish-only; drop other languages' library translations from the APK.
     androidResources {
-        localeFilters += listOf("tr", "en")
+        localeFilters += "tr"
     }
 
     buildFeatures {
