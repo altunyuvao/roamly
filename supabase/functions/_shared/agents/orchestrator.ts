@@ -40,7 +40,7 @@ import type {
   Validation,
 } from "./types.ts";
 
-export const MAX_DAYS = 7;
+export const MAX_DAYS = 14;
 export const MAX_REVISIONS = 2;
 export const MIN_PLACES = 6;
 const RETRY_ONLY_BEFORE_MS = 70_000;

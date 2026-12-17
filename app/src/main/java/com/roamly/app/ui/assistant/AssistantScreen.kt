@@ -250,7 +250,7 @@ private fun ProposalCard(summary: String, isApplying: Boolean, onApply: () -> Un
 @Composable
 private fun Typing() {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        com.roamly.app.ui.components.RoamlyLoader(size = 44.dp)
         Text(
             stringResource(R.string.assistant_thinking),
             style = MaterialTheme.typography.bodyMedium,

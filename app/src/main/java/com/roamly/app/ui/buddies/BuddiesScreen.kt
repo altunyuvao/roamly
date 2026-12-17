@@ -74,7 +74,7 @@ fun BuddiesScreen(
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             val trip = uiState.trip
             when {
-                uiState.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                uiState.isLoading -> com.roamly.app.ui.components.RoamlyLoader(Modifier.align(Alignment.Center))
                 trip == null -> Column(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -105,7 +105,7 @@ fun BuddiesScreen(
                         if (uiState.isWorking && uiState.buddies.isEmpty()) {
                             item {
                                 Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator()
+                                    com.roamly.app.ui.components.RoamlyLoader()
                                 }
                             }
                         } else if (uiState.buddies.isEmpty()) {

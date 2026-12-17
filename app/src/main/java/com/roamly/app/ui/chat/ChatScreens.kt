@@ -25,6 +25,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -92,6 +99,18 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val listState = rememberLazyListState()
     val errorText = uiState.error?.let { stringResource(it) }
 
+    var menuOpen by remember { mutableStateOf(false) }
+    var reportOpen by remember { mutableStateOf(false) }
+    var blockOpen by remember { mutableStateOf(false) }
+    val noticeText = uiState.notice?.let { stringResource(it) }
+    LaunchedEffect(uiState.blocked) { if (uiState.blocked) onBack() }
+    LaunchedEffect(noticeText) {
+        if (noticeText != null) {
+            viewModel.onNoticeShown()
+            snackbarHostState.showSnackbar(noticeText)
+        }
+    }
+
     PollWhileVisible(3_000) { viewModel.refresh() }
     LaunchedEffect(errorText) {
         if (errorText != null && uiState.messages.isNotEmpty()) {
@@ -111,6 +130,21 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_more))
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.chat_report)) },
+                            onClick = { menuOpen = false; reportOpen = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.chat_block)) },
+                            onClick = { menuOpen = false; blockOpen = true },
+                        )
                     }
                 },
             )
@@ -145,9 +179,40 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
             }
         },
     ) { innerPadding ->
+        if (blockOpen) {
+            AlertDialog(
+                onDismissRequest = { blockOpen = false },
+                title = { Text(stringResource(R.string.chat_block_title, uiState.partnerName)) },
+                text = { Text(stringResource(R.string.chat_block_text)) },
+                confirmButton = { TextButton(onClick = { blockOpen = false; viewModel.block() }) { Text(stringResource(R.string.chat_block)) } },
+                dismissButton = { TextButton(onClick = { blockOpen = false }) { Text(stringResource(R.string.action_cancel)) } },
+            )
+        }
+        if (reportOpen) {
+            val reasons = listOf(
+                "spam" to R.string.chat_reason_spam,
+                "taciz" to R.string.chat_reason_abuse,
+                "sahte" to R.string.chat_reason_fake,
+                "uygunsuz" to R.string.chat_reason_inappropriate,
+                "diger" to R.string.chat_reason_other,
+            )
+            AlertDialog(
+                onDismissRequest = { reportOpen = false },
+                title = { Text(stringResource(R.string.chat_report_title)) },
+                text = {
+                    Column {
+                        reasons.forEach { (key, label) ->
+                            TextButton(onClick = { reportOpen = false; viewModel.report(key) }) { Text(stringResource(label)) }
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { TextButton(onClick = { reportOpen = false }) { Text(stringResource(R.string.action_cancel)) } },
+            )
+        }
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             when {
-                uiState.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                uiState.isLoading -> com.roamly.app.ui.components.RoamlyLoader(Modifier.align(Alignment.Center))
                 uiState.messages.isEmpty() -> Text(
                     stringResource(R.string.chat_empty, uiState.partnerName),
                     style = MaterialTheme.typography.bodyLarge,
@@ -220,7 +285,7 @@ fun ConversationsScreen(
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             when {
-                uiState.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                uiState.isLoading -> com.roamly.app.ui.components.RoamlyLoader(Modifier.align(Alignment.Center))
                 uiState.conversations.isEmpty() -> Text(
                     stringResource(uiState.error ?: R.string.conversations_empty),
                     style = MaterialTheme.typography.bodyLarge,

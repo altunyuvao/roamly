@@ -187,7 +187,7 @@ private fun GeneratingState(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        CircularProgressIndicator()
+        com.roamly.app.ui.components.RoamlyLoader(size = 140.dp)
         Text(
             stringResource(R.string.ai_plan_generating),
             style = MaterialTheme.typography.titleMedium,

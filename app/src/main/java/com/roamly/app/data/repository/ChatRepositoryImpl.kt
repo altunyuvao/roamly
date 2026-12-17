@@ -68,6 +68,16 @@ class ChatRepositoryImpl @Inject constructor(
         Unit
     }
 
+    override suspend fun block(partnerId: String): Result<Unit> = run {
+        postgrest.from("user_blocks").insert(BlockDto(partnerId))
+        Unit
+    }
+
+    override suspend fun report(partnerId: String, reason: String): Result<Unit> = run {
+        postgrest.from("user_reports").insert(ReportDto(partnerId, reason))
+        Unit
+    }
+
     private fun currentUserId(): String =
         auth.currentUserOrNull()?.id ?: throw BuddyException(BuddyError.NotSignedIn)
 
@@ -94,6 +104,12 @@ private data class MessageDto(
     val body: String,
     @SerialName("created_at") val createdAt: String,
 )
+
+@Serializable
+private data class BlockDto(@SerialName("blocked_id") val blockedId: String)
+
+@Serializable
+private data class ReportDto(@SerialName("reported_id") val reportedId: String, val reason: String)
 
 @Serializable
 private data class MessageInsertDto(

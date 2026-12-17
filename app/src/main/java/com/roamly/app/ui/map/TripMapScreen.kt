@@ -130,7 +130,7 @@ fun TripMapScreen(
         ) {
             val data = uiState.data
             when {
-                uiState.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                uiState.isLoading -> com.roamly.app.ui.components.RoamlyLoader(Modifier.align(Alignment.Center))
                 data == null || (data.center == null && data.places.isEmpty()) -> Text(
                     stringResource(R.string.map_no_data),
                     style = MaterialTheme.typography.bodyLarge,

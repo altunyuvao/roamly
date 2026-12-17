@@ -136,7 +136,7 @@ private fun ProfileContent(
                 .padding(innerPadding),
         ) {
             when (content) {
-                ProfileContent.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                ProfileContent.Loading -> com.roamly.app.ui.components.RoamlyLoader(Modifier.align(Alignment.Center))
                 is ProfileContent.Error -> ProfileMessage(
                     title = stringResource(R.string.profile_load_failed),
                     message = stringResource(content.message),

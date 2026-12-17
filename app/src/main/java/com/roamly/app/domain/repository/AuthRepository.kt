@@ -24,6 +24,9 @@ interface AuthRepository {
      */
     suspend fun startPasswordRecovery(code: String): Result<Unit>
 
+    /** Permanently deletes the account and all its data (database function delete_my_account), then signs out. */
+    suspend fun deleteAccount(): Result<Unit>
+
     /** Sets a new password for the user of the current (recovery) session. */
     suspend fun updatePassword(newPassword: String): Result<Unit>
 }

@@ -113,7 +113,7 @@ private fun EditProfileContent(
                 .padding(innerPadding),
         ) {
             when {
-                uiState.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                uiState.isLoading -> com.roamly.app.ui.components.RoamlyLoader(Modifier.align(Alignment.Center))
                 uiState.loadError != null -> Column(
                     modifier = Modifier
                         .align(Alignment.Center)

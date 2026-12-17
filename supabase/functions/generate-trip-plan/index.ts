@@ -17,6 +17,7 @@ import { withSupabase } from "npm:@supabase/server@1";
 import { GeminiError } from "../_shared/agents/deps.ts";
 import { OrchestratorError, orchestrate } from "../_shared/agents/orchestrator.ts";
 import { placesQuery, sanitizeOsm } from "../_shared/agents/places.ts";
+import { QUOTA_MESSAGE, withinQuota } from "../_shared/agents/quota.ts";
 import { createDeps, loadUserBudgets } from "../_shared/agents/runtime.ts";
 import type { SavedPlan, TripInfo } from "../_shared/agents/types.ts";
 
@@ -39,6 +40,9 @@ function errorResponse(error: unknown): Response {
   console.error("Unexpected error:", error instanceof Error ? error.name : "unknown");
   return json({ error: "İstek tamamlanamadı. Tekrar deneyin." }, 502);
 }
+
+// Kullanici basina gunluk plan/gun yenileme hakki.
+const PLAN_DAILY_LIMIT = 12;
 
 export default {
   fetch: withSupabase({ auth: "user" }, async (req, ctx) => {
@@ -86,6 +90,8 @@ export default {
         return json({ error: "Şehir bulunamadı." }, 404);
       }
     }
+
+    if (!(await withinQuota(ctx.supabase, "plan", PLAN_DAILY_LIMIT))) return json({ error: QUOTA_MESSAGE }, 429);
 
     const dayNo = body?.day;
     const isDay = dayNo !== undefined && dayNo !== null;

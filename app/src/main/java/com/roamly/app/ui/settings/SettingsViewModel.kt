@@ -20,7 +20,25 @@ data class SettingsUiState(val interests: Set<Interest>? = null, val interestsFa
 class SettingsViewModel @Inject constructor(
     private val interestsRepository: InterestsRepository,
     private val settings: AppSettings,
+    private val authRepository: com.roamly.app.domain.repository.AuthRepository,
 ) : ViewModel() {
+
+    private val _deleting = MutableStateFlow(false)
+    val deleting: StateFlow<Boolean> = _deleting.asStateFlow()
+    private val _deleteFailed = MutableStateFlow(false)
+    val deleteFailed: StateFlow<Boolean> = _deleteFailed.asStateFlow()
+
+    fun deleteAccount() {
+        if (_deleting.value) return
+        _deleting.value = true
+        _deleteFailed.value = false
+        viewModelScope.launch {
+            authRepository.deleteAccount().onFailure { _deleteFailed.value = true }
+            _deleting.value = false
+        }
+    }
+
+    fun dismissDeleteError() { _deleteFailed.value = false }
 
     val themeMode: StateFlow<ThemeMode> = settings.themeMode
 

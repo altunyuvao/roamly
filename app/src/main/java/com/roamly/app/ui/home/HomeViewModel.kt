@@ -88,6 +88,7 @@ class HomeViewModel @Inject constructor(
                 launch {
                     val url = (COUNTRY_LANDMARKS[c.nameEn]?.let { placeSearch.cityPhotoUrl(it) })
                         ?: catalog.firstOrNull { it.countryEn == c.nameEn }?.let { placeSearch.cityPhotoUrl(it.wikiTitle) }
+                        ?: catalog.firstOrNull { it.countryEn == c.nameEn }?.let { placeSearch.cityPhotoUrl(it.countryWiki) }
                         ?: return@launch
                     _uiState.update { s -> s.copy(countries = s.countries.map { if (it.nameEn == c.nameEn) it.copy(photoUrl = url) else it }) }
                 }

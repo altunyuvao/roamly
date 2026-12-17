@@ -36,6 +36,8 @@ data class ChatUiState(
     val input: String = "",
     val isSending: Boolean = false,
     @param:StringRes val error: Int? = null,
+    @param:StringRes val notice: Int? = null,
+    val blocked: Boolean = false,
 )
 
 @HiltViewModel
@@ -82,6 +84,26 @@ class ChatViewModel @Inject constructor(
     }
 
     fun onErrorShown() = _uiState.update { it.copy(error = null) }
+
+    fun onNoticeShown() = _uiState.update { it.copy(notice = null) }
+
+    fun block() {
+        viewModelScope.launch {
+            chatRepository.block(route.partnerId).fold(
+                onSuccess = { _uiState.update { it.copy(blocked = true) } },
+                onFailure = { e -> _uiState.update { it.copy(error = e.chatMessageRes()) } },
+            )
+        }
+    }
+
+    fun report(reason: String) {
+        viewModelScope.launch {
+            chatRepository.report(route.partnerId, reason).fold(
+                onSuccess = { _uiState.update { it.copy(notice = R.string.chat_report_sent) } },
+                onFailure = { e -> _uiState.update { it.copy(error = e.chatMessageRes()) } },
+            )
+        }
+    }
 }
 
 data class ConversationsUiState(

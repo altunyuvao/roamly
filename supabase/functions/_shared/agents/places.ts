@@ -173,10 +173,14 @@ export async function placesAgent(
       async () => {
         center = await geocodeCity(deps, input.city, input.country);
         if (!center) return empty(null);
-        const elements = await overpass(deps, buildOverpassQuery(center.lat, center.lon, interestsUsed, radiusScale));
+        // OpenStreetMap ve Vikipedi ayni anda sorulur (OSM dolu/yavassa beklemeden yedek hazir olsun).
+        const [elements, wikiAll] = await Promise.all([
+          overpass(deps, buildOverpassQuery(center.lat, center.lon, interestsUsed, radiusScale)),
+          wikipediaPlaces(deps, center, radiusScale, input.city),
+        ]);
         const osmPlaces = selectPlaces(elements ?? []);
-        // OpenStreetMap'in genel sunuculari sik sik dolu olur: yetersizse Vikipedi'nin konumlu maddeleriyle tamamlanir.
-        const wiki = osmPlaces.length < ENOUGH_PLACES ? await wikipediaPlaces(deps, center, radiusScale, input.city) : [];
+        // OpenStreetMap yeterli mekan verirse o kullanilir; yetersizse (genel sunuculari sik dolar) Vikipedi ile tamamlanir.
+        const wiki = osmPlaces.length < ENOUGH_PLACES ? wikiAll : [];
         const seen = new Set(osmPlaces.map((p) => normalizeName(p.name)));
         const places = [...osmPlaces, ...wiki.filter((p) => !seen.has(normalizeName(p.name)))];
         return {

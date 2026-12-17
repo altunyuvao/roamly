@@ -14,6 +14,7 @@
 import { withSupabase } from "npm:@supabase/server@1";
 import { ACTION_RULES, assistantAgent, proposeChange } from "../_shared/agents/assistant.ts";
 import { GeminiError } from "../_shared/agents/deps.ts";
+import { QUOTA_MESSAGE, withinQuota } from "../_shared/agents/quota.ts";
 import { createDeps, loadUserBudgets } from "../_shared/agents/runtime.ts";
 import type { SavedPlan, TripInfo } from "../_shared/agents/types.ts";
 
@@ -89,6 +90,9 @@ function planSummary(days: PlanDay[]): string {
     .join("\n");
 }
 
+// Kullanici basina gunluk asistan mesaji hakki.
+const ASSISTANT_DAILY_LIMIT = 60;
+
 export default {
   fetch: withSupabase({ auth: "user" }, async (req, ctx) => {
     if (req.method !== "POST") return json({ error: "Geçersiz istek." }, 405);
@@ -101,6 +105,8 @@ export default {
     } catch {
       return json({ error: "Geçersiz veri." }, 400);
     }
+
+    if (!(await withinQuota(ctx.supabase, "assistant", ASSISTANT_DAILY_LIMIT))) return json({ error: QUOTA_MESSAGE }, 429);
 
     const messages = cleanMessages(body?.messages);
     if (messages.length === 0 || messages[messages.length - 1].role !== "user") {

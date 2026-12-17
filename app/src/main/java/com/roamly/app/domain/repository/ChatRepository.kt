@@ -14,4 +14,10 @@ interface ChatRepository {
 
     /** Marks everything [partnerId] sent to the user as read. */
     suspend fun markRead(partnerId: String): Result<Unit>
+
+    /** Blocks [partnerId]: no more messages in either direction. */
+    suspend fun block(partnerId: String): Result<Unit>
+
+    /** Reports [partnerId]; [reason] is one of spam, taciz, sahte, uygunsuz, diger. */
+    suspend fun report(partnerId: String, reason: String): Result<Unit>
 }

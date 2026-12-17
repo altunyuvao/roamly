@@ -197,7 +197,7 @@ private fun TripDetailsContent(
                     )
                     Button(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
                 }
-                else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                else -> com.roamly.app.ui.components.RoamlyLoader(Modifier.align(Alignment.Center))
             }
         }
     }

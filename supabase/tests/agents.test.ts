@@ -309,12 +309,12 @@ test("Places hic sonuc vermese de plan uretilir; mekanlar 'dogrulanamadi' uyaris
   assert.ok((result.planJson as any).unverified.length > 0);
 });
 
-test("Seyahat 7 gunden uzunsa yalniz ilk 7 gun planlanir ve uyari eklenir", async () => {
-  const days = Array.from({ length: 7 }, (_, i) => ({ title: `G${i + 1}` }));
+test("Seyahat 14 gunden uzunsa yalniz ilk 14 gun planlanir ve uyari eklenir", async () => {
+  const days = Array.from({ length: 14 }, (_, i) => ({ title: `G${i + 1}` }));
   const { deps, gemini } = makeDeps({}, [planResponse(days, [])]);
-  const result = await orchestrate(deps, baseRequest({ trip: { ...TRIP, end_date: "2027-03-20" } }));
-  assert.ok(gemini.prompts[0].includes("Plan edilecek gün sayısı: 7"));
-  assert.ok(result.warnings.some((w) => w.includes("ilk 7 gün")));
+  const result = await orchestrate(deps, baseRequest({ trip: { ...TRIP, end_date: "2027-04-20" } }));
+  assert.ok(gemini.prompts[0].includes("Plan edilecek gün sayısı: 14"));
+  assert.ok(result.warnings.some((w) => w.includes("ilk 14 gün")));
 });
 
 // ------------------------------------------------------------------ Tek gun modu
@@ -538,10 +538,11 @@ test("OpenStreetMap tamamen cevap vermezse Vikipedi yedegi gercek mekanlari geti
   assert.ok(pj.reference_places.every((p: any) => typeof p.lat === "number" && typeof p.lon === "number"));
 });
 
-test("Vikipedi yedegi: OSM yeterli mekan verdiyse hic cagrilmaz; az verdiyse eksigi tamamlar", async () => {
-  const enough = makeDeps({ wiki: WIKI_PAGES }, []);
-  await placesAgent(enough.deps, { city: "Paris", country: "France", interests: [] });
-  assert.ok(!enough.fetchLog.some((u) => u.includes("wikipedia.org")));
+test("Vikipedi yedegi: OSM yeterli mekan verdiyse kullanilmaz; az verdiyse eksigi tamamlar", async () => {
+  const many = osm(Array.from({ length: 10 }, (_, i) => ({ name: `Yer ${i}`, tags: { tourism: "attraction" } })));
+  const enough = makeDeps({ osm: many, wiki: WIKI_PAGES }, []);
+  const full = await placesAgent(enough.deps, { city: "Paris", country: "France", interests: [] });
+  assert.ok(full.places.length >= 8 && !full.places.some((p) => p.name === "Colosseum"));
   const few = makeDeps({ osm: osm([{ name: "Tour Eiffel", tags: { tourism: "attraction" } }]), wiki: WIKI_PAGES }, []);
   const r = await placesAgent(few.deps, { city: "Paris", country: "France", interests: [] });
   assert.equal(r.source, "openstreetmap");

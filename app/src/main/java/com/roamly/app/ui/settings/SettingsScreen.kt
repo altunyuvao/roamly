@@ -70,6 +70,10 @@ fun SettingsScreen(
     val themeMode by viewModel.themeMode.collectAsState()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.reloadInterests() }
     var confirmLogout by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
+    val deleting by viewModel.deleting.collectAsState()
+    val deleteFailed by viewModel.deleteFailed.collectAsState()
 
     Scaffold(
         topBar = {
@@ -120,6 +124,8 @@ fun SettingsScreen(
             SectionTitle(R.string.settings_section_account)
             SettingsRow(Icons.Filled.Edit, stringResource(R.string.settings_edit_profile), onClick = onEditProfile)
 
+            SettingsRow(Icons.Filled.Info, stringResource(R.string.settings_privacy), onClick = { showPrivacy = true })
+
             SectionTitle(R.string.settings_section_about)
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -152,9 +158,38 @@ fun SettingsScreen(
                     )
                 }
             }
+            TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.settings_delete_account), color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 
+    if (showPrivacy) {
+        AlertDialog(
+            onDismissRequest = { showPrivacy = false },
+            title = { Text(stringResource(R.string.settings_privacy)) },
+            text = { Text(stringResource(R.string.privacy_text), modifier = Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { showPrivacy = false }) { Text(stringResource(R.string.action_close)) } },
+        )
+    }
+    if (confirmDelete || deleteFailed) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false; viewModel.dismissDeleteError() },
+            title = { Text(stringResource(R.string.settings_delete_title)) },
+            text = {
+                Text(stringResource(if (deleteFailed) R.string.settings_delete_failed else R.string.settings_delete_message))
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = { confirmDelete = false; viewModel.deleteAccount() },
+                ) { Text(stringResource(R.string.settings_delete_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false; viewModel.dismissDeleteError() }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
     if (confirmLogout) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false },

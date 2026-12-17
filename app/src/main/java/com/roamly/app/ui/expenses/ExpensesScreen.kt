@@ -123,7 +123,7 @@ fun ExpensesScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                            com.roamly.app.ui.components.RoamlyLoader(size = 48.dp)
                             Text(stringResource(R.string.budget_suggest_loading))
                         }
                         uiState.suggestError != null -> Text(stringResource(uiState.suggestError!!))
@@ -168,7 +168,7 @@ fun ExpensesScreen(
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             when {
-                uiState.isLoading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                uiState.isLoading -> com.roamly.app.ui.components.RoamlyLoader(Modifier.align(Alignment.Center))
                 uiState.loadError != null -> Column(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

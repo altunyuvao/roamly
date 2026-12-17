@@ -27,9 +27,13 @@ import kotlin.coroutines.cancellation.CancellationException
 
 private const val PREFS_NAME = "roamly_auth"
 private const val KEY_PASSWORD_RECOVERY = "password_recovery_pending"
+// Which email was requested last ("signup" or "recovery"): both links open the app the same way,
+// and only the last request's code verifier can be exchanged, so the last request decides.
+private const val KEY_LAST_LINK = "last_link_kind"
 
 class AuthRepositoryImpl @Inject constructor(
     private val auth: Auth,
+    private val postgrest: io.github.jan.supabase.postgrest.Postgrest,
     @ApplicationContext context: Context,
 ) : AuthRepository {
 
@@ -59,7 +63,8 @@ class AuthRepositoryImpl @Inject constructor(
 
     override suspend fun signUp(email: String, password: String): Result<SignUpOutcome> = runAuthCatching {
         setPasswordRecovery(false)
-        auth.signUpWith(Email) {
+        prefs.edit { putString(KEY_LAST_LINK, "signup") }
+        auth.signUpWith(Email, redirectUrl = AuthDeepLink.REDIRECT_URL) {
             this.email = email
             this.password = password
         }
@@ -81,6 +86,7 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     override suspend fun sendPasswordResetEmail(email: String): Result<Unit> = runAuthCatching {
+        prefs.edit { putString(KEY_LAST_LINK, "recovery") }
         auth.resetPasswordForEmail(email, redirectUrl = AuthDeepLink.REDIRECT_URL)
     }
 
@@ -88,6 +94,12 @@ class AuthRepositoryImpl @Inject constructor(
         // Don't race the restore of a stored session, which would overwrite the recovery session.
         auth.sessionStatus.first { it !is SessionStatus.Initializing }
         // Uses the PKCE code verifier stored on this device when the reset email was requested.
+        if (prefs.getString(KEY_LAST_LINK, null) == "signup") {
+            // Email confirmation link: a normal sign-in, no password change needed.
+            auth.exchangeCodeForSession(code)
+            prefs.edit { remove(KEY_LAST_LINK) }
+            return@runAuthCatching
+        }
         val session = auth.exchangeCodeForSession(code, saveSession = false)
         // Flag first, so the new session is never treated as a normal sign-in.
         setPasswordRecovery(true)
@@ -98,6 +110,11 @@ class AuthRepositoryImpl @Inject constructor(
             setPasswordRecovery(false)
             throw e
         }
+    }
+
+    override suspend fun deleteAccount(): Result<Unit> = runAuthCatching {
+        postgrest.rpc("delete_my_account")
+        signOut()
     }
 
     override suspend fun updatePassword(newPassword: String): Result<Unit> = runAuthCatching {

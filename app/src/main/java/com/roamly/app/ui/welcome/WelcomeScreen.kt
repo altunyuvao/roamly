@@ -53,25 +53,17 @@ fun WelcomeScreen(
             modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Surface(
-                shape = CircleShape,
-                color = colors.primary,
-                modifier = Modifier.size(96.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.LocationOn,
-                    contentDescription = null,
-                    tint = colors.onPrimary,
-                    modifier = Modifier.padding(20.dp),
-                )
-            }
-            Spacer(Modifier.height(24.dp))
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.displaySmall,
-                color = colors.primary,
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.roamly_mascot),
+                contentDescription = null,
+                modifier = Modifier.size(200.dp),
             )
-            Spacer(Modifier.height(12.dp))
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.roamly_logo),
+                contentDescription = stringResource(R.string.app_name),
+                modifier = Modifier.size(140.dp),
+            )
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.welcome_tagline),
                 style = MaterialTheme.typography.bodyLarge,

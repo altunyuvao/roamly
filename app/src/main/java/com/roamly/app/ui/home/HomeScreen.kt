@@ -120,7 +120,7 @@ private fun HomeContent(
                 when {
                     uiState.isSearching && uiState.results.isEmpty() -> item {
                         Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
+                            com.roamly.app.ui.components.RoamlyLoader()
                         }
                     }
                     uiState.noResults -> item {

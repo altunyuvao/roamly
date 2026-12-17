@@ -124,7 +124,7 @@ private fun TripsContent(
         ) {
             when {
                 uiState.isLoading && uiState.trips.isEmpty() ->
-                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    com.roamly.app.ui.components.RoamlyLoader(Modifier.align(Alignment.Center))
                 uiState.loadError != null && uiState.trips.isEmpty() -> TripsMessage(
                     title = stringResource(R.string.trips_load_failed),
                     message = stringResource(uiState.loadError),
