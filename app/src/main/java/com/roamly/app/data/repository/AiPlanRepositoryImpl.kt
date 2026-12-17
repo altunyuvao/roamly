@@ -136,7 +136,7 @@ class AiPlanRepositoryImpl @Inject constructor(
      * Returns null when anything fails; the function then tries on its own.
      */
     private suspend fun phoneOsm(tripId: String): JsonElement? = try {
-        val response = client.functions.invoke(function = FUNCTION_NAME, body = PlacesQueryRequest(tripId))
+        val response = client.functions.invoke(function = FUNCTION_NAME, body = PlacesQueryRequest(tripId, "places_query"))
         if (!response.status.isSuccess()) {
             null
         } else {
@@ -218,7 +218,8 @@ private data class GeneratePlanRequest(
 @Serializable
 private data class PlacesQueryRequest(
     @SerialName("trip_id") val tripId: String,
-    val action: String = "places_query",
+    /** No default: a default value would not be encoded, and the function would mistake this for a plan request. */
+    val action: String,
 )
 
 @Serializable
