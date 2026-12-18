@@ -31,7 +31,15 @@ sealed interface RecoveryLinkState {
 @HiltViewModel
 class SessionViewModel @Inject constructor(
     private val authRepository: AuthRepository,
+    private val pushTokens: com.roamly.app.push.PushTokenRepository,
 ) : ViewModel() {
+
+    init {
+        // Whenever someone is signed in, make sure this phone's push address is saved for them.
+        viewModelScope.launch {
+            authRepository.sessionState.collect { if (it == SessionState.SignedIn) pushTokens.register() }
+        }
+    }
 
     val sessionState: StateFlow<SessionState> = authRepository.sessionState.stateIn(
         scope = viewModelScope,
@@ -43,7 +51,10 @@ class SessionViewModel @Inject constructor(
     val recoveryLinkState: StateFlow<RecoveryLinkState> = _recoveryLinkState.asStateFlow()
 
     fun signOut() {
-        viewModelScope.launch { authRepository.signOut() }
+        viewModelScope.launch {
+            pushTokens.unregister()
+            authRepository.signOut()
+        }
     }
 
     fun onPasswordRecoveryLink(link: PasswordRecoveryLink) {

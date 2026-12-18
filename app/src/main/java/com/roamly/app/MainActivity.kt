@@ -11,6 +11,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.roamly.app.data.AppSettings
 import com.roamly.app.data.ThemeMode
 import javax.inject.Inject
@@ -39,7 +41,22 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // A recreated activity (rotation, process restore) was already started with this intent;
         // its one-time code must not be exchanged twice.
-        if (savedInstanceState == null) handleAuthDeepLink(intent)
+        if (savedInstanceState == null) {
+            handleAuthDeepLink(intent)
+            handlePushIntent(intent)
+        }
+        com.roamly.app.push.RoamlyMessagingService.ensureChannel(this)
+        // Android 13+ asks before an app may show notifications; asked once the user is signed in.
+        val notificationPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+        lifecycleScope.launch {
+            sessionViewModel.sessionState.collect { state ->
+                if (state == com.roamly.app.model.SessionState.SignedIn && android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
         setContent {
             val mode by settings.themeMode.collectAsStateWithLifecycle()
             val dark = when (mode) {
@@ -69,6 +86,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAuthDeepLink(intent)
+        handlePushIntent(intent)
+    }
+
+    private fun handlePushIntent(intent: Intent) {
+        val id = intent.getStringExtra(com.roamly.app.push.PushNavigation.EXTRA_PARTNER_ID) ?: return
+        // Consumed so a recreated activity does not open the chat again.
+        intent.removeExtra(com.roamly.app.push.PushNavigation.EXTRA_PARTNER_ID)
+        com.roamly.app.push.PushNavigation.open(id, intent.getStringExtra(com.roamly.app.push.PushNavigation.EXTRA_PARTNER_NAME).orEmpty())
     }
 
     private fun handleAuthDeepLink(intent: Intent) {

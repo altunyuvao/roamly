@@ -59,6 +59,8 @@
     <string name="settings_delete_confirm">Evet, sil</string>
     <string name="settings_delete_failed">Hesap silinemedi. İnternetini kontrol edip tekrar dene.</string>
     <string name="privacy_text">Roamly seni tanıdığımız kadarıyla çalışır; yalnızca uygulamanın çalışması için gerekeni saklarız.\n\nSakladıklarımız: e-posta adresin, profil bilgilerin (ad, kullanıcı adı, ilgi alanların), seyahat planların, giderlerin ve yol arkadaşlarınla yazışmaların.\n\nKimler görebilir: seyahatlerini ve profilini yalnızca sen görürsün. \"Yol arkadaşı arıyorum\" dersen, aynı şehre aynı tarihlerde giden diğer kişiler adını ve ilgi alanlarını görebilir. Mesajlarını yalnızca yazıştığın kişi görür.\n\nÜçüncü taraflar: plan oluştururken şehir, tarih ve ilgi alanların yapay zekâ servisine (Google Gemini) gönderilir; adın ve e-postan gönderilmez. Harita ve mekân bilgisi için OpenStreetMap ve Vikipedi kullanılır.\n\nSilme: Ayarlar\'daki \"Hesabımı ve verilerimi sil\" ile tüm verilerini kalıcı olarak silebilirsin.\n\nSoru ve talepler için uygulama sahibine e-postayla ulaşabilirsin.</string>
+    <string name="push_channel_name">Yeni mesajlar</string>
+    <string name="push_default_sender">Yeni mesaj</string>
     <string name="action_cancel">İptal</string>
     <string name="reset_password_cancel_title">Şifre sıfırlama iptal edilsin mi?</string>
     <string name="reset_password_cancel_message">Şifren değiştirilmeyecek ve bu sıfırlama bağlantısı tekrar kullanılamayacak. Dilediğin zaman yeni bir bağlantı isteyebilirsin.</string>

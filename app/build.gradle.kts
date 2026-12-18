@@ -10,6 +10,11 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// Push notifications need app/google-services.json (git-ignored, from the Firebase console); without it the app still builds, just without push.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Supabase config lives in the git-ignored root local.properties, never in source control.
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
@@ -98,6 +103,8 @@ dependencies {
     implementation(libs.supabase.auth)
     implementation(libs.supabase.postgrest)
     implementation(libs.supabase.storage)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     implementation(libs.supabase.functions)
     implementation(libs.ktor.client.okhttp)
 

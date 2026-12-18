@@ -286,6 +286,16 @@ fun RoamlyNavHost(
             }
         }
 
+        // Tapping a message notification opens that chat (once the user is signed in).
+        val pendingChat by com.roamly.app.push.PushNavigation.pendingChat.collectAsStateWithLifecycle()
+        LaunchedEffect(pendingChat, sessionState) {
+            val chat = pendingChat ?: return@LaunchedEffect
+            if (sessionState == SessionState.SignedIn) {
+                navController.navigate(RoamlyRoute.Chat(chat.partnerId, chat.partnerName))
+                com.roamly.app.push.PushNavigation.consumed()
+            }
+        }
+
         when (val linkState = recoveryLinkState) {
             RecoveryLinkState.Idle -> Unit
             RecoveryLinkState.Verifying -> LoadingOverlay(message = stringResource(R.string.recovery_link_verifying))

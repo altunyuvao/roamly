@@ -17,3 +17,6 @@ secrets.properties
 
 # Uretilen tek dosyalik fonksiyon paketleri
 supabase/dist/
+
+# Firebase yapilandirmasi (her gelistirici kendi dosyasini koyar)
+app/google-services.json
