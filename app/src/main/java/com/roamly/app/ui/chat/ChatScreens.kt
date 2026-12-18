@@ -244,12 +244,12 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 Text(
                                     m.body,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = if (m.fromMe) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    color = if (m.fromMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
                                     m.createdAt.formatTime(),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = (if (m.fromMe) Color.White else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.75f),
+                                    color = (if (m.fromMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.75f),
                                     modifier = Modifier.align(Alignment.End),
                                 )
                             }

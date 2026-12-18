@@ -326,7 +326,7 @@ private fun UpcomingTripCard(trip: com.roamly.app.model.Trip, onClick: () -> Uni
             }
             Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                 Text(stringResource(R.string.home_next_trip), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f))
-                Text(trip.destinationCity, style = MaterialTheme.typography.headlineMedium, color = Color.White)
+                Text(trip.destinationCity, style = MaterialTheme.typography.headlineMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(trip.destinationCountry, style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.9f))
             }
         }
@@ -434,7 +434,7 @@ private fun DestinationCard(item: RecommendedDestination, onClick: () -> Unit) {
                         )
                     }
                 }
-                Text(d.cityName(), style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Text(d.cityName(), style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(d.countryName(), style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = 0.85f))
                 Text(
                     d.highlightText(),

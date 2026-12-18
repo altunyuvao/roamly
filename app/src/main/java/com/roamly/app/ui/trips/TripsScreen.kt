@@ -181,7 +181,7 @@ private fun TripCard(trip: Trip, onClick: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(170.dp),
         ) {
             Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(trip.destinationCity, style = MaterialTheme.typography.headlineSmall, color = androidx.compose.ui.graphics.Color.White)
+                Text(trip.destinationCity, style = MaterialTheme.typography.headlineSmall, color = androidx.compose.ui.graphics.Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(
                     "${trip.destinationCountry} · ${stringResource(R.string.trip_duration_days, days)}",
                     style = MaterialTheme.typography.titleSmall,

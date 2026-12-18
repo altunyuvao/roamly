@@ -171,7 +171,7 @@ class HomeViewModel @Inject constructor(
         _uiState.update { it.copy(query = "", results = emptyList(), isSearching = false, noResults = false) }
     }
 
-    private companion object {
+    internal companion object {
         /** A landmark per country (English Wikipedia titles), because a country article's picture is often just a flag. */
         val COUNTRY_LANDMARKS = mapOf(
             "France" to "Eiffel Tower", "Italy" to "Colosseum", "Spain" to "Sagrada Família", "Türkiye" to "Hagia Sophia",

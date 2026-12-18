@@ -231,7 +231,7 @@ private fun TripDetailsBody(
                 .clip(RoundedCornerShape(28.dp)),
         ) {
             Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
-                Text(trip.destinationCity, style = MaterialTheme.typography.headlineLarge, color = Color.White)
+                Text(trip.destinationCity, style = MaterialTheme.typography.headlineLarge, color = Color.White, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(
                     "${trip.destinationCountry} · ${trip.startDate.formatTrip()} – ${trip.endDate.formatTrip()}",
                     style = MaterialTheme.typography.titleSmall,
