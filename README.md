@@ -14,6 +14,7 @@
 ![Supabase](https://img.shields.io/badge/Supabase-Auth%20%C2%B7%20DB%20%C2%B7%20Edge-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Gemini-Flash--Lite-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)
 ![Firebase](https://img.shields.io/badge/FCM-Push-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)
+![License](https://img.shields.io/badge/License-MIT-2F6F3E?style=for-the-badge)
 
 **[✨ Features](#-features)** · **[🧠 How It Works](#-how-it-works)** · **[🏗️ Architecture](#%EF%B8%8F-architecture)** · **[🔐 Security](#-security-and-privacy)** · **[🚀 Getting Started](#-getting-started)** · **[🗺️ Roadmap](#%EF%B8%8F-roadmap)**
 
@@ -385,7 +386,7 @@ node --test supabase/tests/agents.test.ts supabase/tests/push.test.ts   # server
 
 ## 📄 License
 
-No license has been chosen yet, so all rights are reserved for now.
+This project is licensed under the [MIT License](LICENSE).
 
 ---
 
