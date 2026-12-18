@@ -50,16 +50,38 @@ revoke all on function public.unregister_device_token(text) from public, anon;
 grant execute on function public.unregister_device_token(text) to authenticated;
 
 -- ============ Yeni mesaj tetikleyicisi ============
--- messages'a satir eklenince send-push fonksiyonu cagrilir. Gizli anahtar BURAYA YAZILMAZ (dosya GitHub'da):
--- calistirirken __WEBHOOK_SECRET__ yerine gercek deger konur; ayni deger Supabase Secrets'ta PUSH_WEBHOOK_SECRET olarak durur.
+-- messages'a satir eklenince send-push fonksiyonu cagrilir (Supabase'in resmi pg_net eklentisiyle, arka planda).
+-- Gizli anahtar BURAYA YAZILMAZ (dosya GitHub'da): calistirirken yer tutucu gercek degerle degistirilir;
+-- ayni deger Supabase Secrets'ta PUSH_WEBHOOK_SECRET olarak durur. Deger yalniz veritabani fonksiyonunun icinde kalir.
+create extension if not exists pg_net with schema extensions;
+
+create or replace function public.notify_new_message()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+begin
+  perform net.http_post(
+    url := 'https://upyfocsgjtncvkwrekar.supabase.co/functions/v1/send-push',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-webhook-secret', '__WEBHOOK_SECRET__'),
+    body := jsonb_build_object(
+      'type', 'INSERT',
+      'table', 'messages',
+      'record', jsonb_build_object('sender_id', new.sender_id, 'recipient_id', new.recipient_id, 'body', new.body)
+    ),
+    timeout_milliseconds := 5000
+  );
+  return new;
+exception when others then
+  -- Bildirim gonderilemese bile mesaj kaydedilir.
+  return new;
+end;
+$$;
+revoke all on function public.notify_new_message() from public, anon, authenticated;
+
 drop trigger if exists messages_push_notify on public.messages;
 create trigger messages_push_notify
   after insert on public.messages
   for each row
-  execute function supabase_functions.http_request(
-    'https://upyfocsgjtncvkwrekar.supabase.co/functions/v1/send-push',
-    'POST',
-    '{"Content-Type":"application/json","x-webhook-secret":"__WEBHOOK_SECRET__"}',
-    '{}',
-    '5000'
-  );
+  execute function public.notify_new_message();
